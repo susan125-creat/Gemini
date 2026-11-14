@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <title>XAU Bot</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- Login PIN -->
+  <section id="login" class="screen">
+    <div class="login-box">
+      <img src="/icon-192.png" alt="" width="72" height="72">
+      <h1>XAU Bot</h1>
+      <p class="muted">Masukin PIN yang muncul di layar PC/VPS waktu bot dijalankan.</p>
+      <input id="pin" type="password" inputmode="numeric" placeholder="PIN" autocomplete="current-password">
+      <button id="loginBtn" class="btn primary">Masuk</button>
+      <p id="loginErr" class="err"></p>
+    </div>
+  </section>
+
+  <main id="app" class="hidden">
+    <header>
+      <div>
+        <div class="title">XAU Bot <span id="modeBadge" class="badge"></span></div>
+        <div class="muted small" id="serverTime">–</div>
+      </div>
+      <div class="price" id="price">–</div>
+    </header>
+
+    <!-- DASHBOARD -->
+    <section data-tab="home" class="tab">
+      <div class="card power">
+        <button id="power" class="power-btn" aria-label="ON/OFF">
+          <span class="power-icon">⏻</span>
+          <span id="powerLabel">OFF</span>
+        </button>
+        <div id="statusText" class="status">–</div>
+      </div>
+
+      <div class="card">
+        <div class="row between"><span class="muted">P/L hari ini</span><b id="pnlToday" class="big">0.00</b></div>
+        <div class="meter">
+          <div class="meter-loss"><div id="lossFill"></div></div>
+          <div class="meter-mid"></div>
+          <div class="meter-win"><div id="winFill"></div></div>
+        </div>
+        <div class="row between small muted">
+          <span>Batas loss <b id="maxLoss">–</b></span>
+          <span>Target <b id="target">–</b></span>
+        </div>
+      </div>
+
+      <div class="grid3">
+        <div class="card stat"><span class="muted small">Balance</span><b id="balance">–</b></div>
+        <div class="card stat"><span class="muted small">Equity</span><b id="equity">–</b></div>
+        <div class="card stat"><span class="muted small">Trade hari ini</span><b id="tradesToday">–</b></div>
+      </div>
+
+      <div class="card">
+        <div class="row between"><b>Posisi terbuka</b>
+          <button id="closeAll" class="btn danger small-btn">Tutup semua</button></div>
+        <div id="positions" class="muted small">Ga ada posisi.</div>
+      </div>
+
+      <div class="card">
+        <b>Aktivitas</b>
+        <ul id="events" class="events"></ul>
+      </div>
+    </section>
+
+    <!-- JURNAL -->
+    <section data-tab="journal" class="tab hidden">
+      <div class="grid3" id="statsGrid"></div>
+      <div class="card">
+        <b>P/L harian</b>
+        <div id="dailyBars" class="daily"></div>
+      </div>
+      <div class="card">
+        <b>Catatan trade</b>
+        <div id="trades"></div>
+      </div>
+    </section>
+
+    <!-- SETTING -->
+    <section data-tab="settings" class="tab hidden">
+      <form id="settingsForm" class="card form"></form>
+      <p class="muted small pad">Simbol, login MT5 & mode diubah lewat file <code>data/settings.json</code> di PC/VPS.</p>
+      <button id="logout" class="btn ghost">Keluar</button>
+    </section>
+
+    <nav>
+      <button data-go="home" class="active">🏠<span>Bot</span></button>
+      <button data-go="journal">📒<span>Jurnal</span></button>
+      <button data-go="settings">⚙️<span>Setting</span></button>
+    </nav>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
