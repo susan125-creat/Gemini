@@ -1,0 +1,201 @@
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* ---------------------------------------------------------------------------
+   Token desain DUIT KITA
+   Kertas abu-hijau yang sejuk, tinta hutan tua, satu warna merek (hijau hutan)
+   dan kunyit sebagai aksen hangat. Warna data divalidasi untuk buta warna.
+--------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+  --paper: #f2f3ef;
+  --surface: #ffffff;
+  --surface-2: #f7f8f5;
+  --surface-3: #eceee8;
+  --ink: #14211c;
+  --ink-2: #55615b;
+  --ink-3: #87918b;
+  --line: #e3e6e0;
+  --line-2: #d3d8d0;
+
+  --brand: #0f3b30;
+  --brand-2: #185143;
+  --on-brand: #eaf2ec;
+  --on-brand-2: #a9c3b6;
+  --brand-soft: #e1ede6;
+  --accent: #e5a031;
+
+  /* data */
+  --income: #24a27a;
+  --expense: #b03c5b;
+  --need: #3a6fd8;
+  --want: #e5a031;
+  --c1: #1f8a6a;
+  --c2: #e5a031;
+  --c3: #3a6fd8;
+  --c4: #d45d79;
+  --c5: #7d62d6;
+  --c6: #a9642e;
+  --c-other: #9aa39e;
+  --grid: #e8ebe5;
+
+  /* teks berstatus */
+  --pos: #157a55;
+  --neg: #a3344f;
+  --warn: #9a6410;
+  --warn-soft: #fbf0d9;
+  --danger: #b42e2e;
+  --danger-soft: #fae6e3;
+  --ok-soft: #e2f1e9;
+
+  --shadow-pop: 0 18px 48px -12px rgb(20 33 28 / 0.28), 0 2px 6px rgb(20 33 28 / 0.08);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #0e1411;
+  --surface: #18201c;
+  --surface-2: #1d2621;
+  --surface-3: #242e29;
+  --ink: #e9eee9;
+  --ink-2: #a6b0aa;
+  --ink-3: #75807a;
+  --line: #27312c;
+  --line-2: #344039;
+
+  --brand: #1b4a3d;
+  --brand-2: #22594a;
+  --on-brand: #eaf2ec;
+  --on-brand-2: #a9c3b6;
+  --brand-soft: #1f3a31;
+  --accent: #e2a43b;
+
+  --income: #34ae85;
+  --expense: #b9466a;
+  --need: #5b8beb;
+  --want: #c98a2a;
+  --c1: #2fa07d;
+  --c2: #c98a2a;
+  --c3: #5b8beb;
+  --c4: #e0738d;
+  --c5: #9a84e6;
+  --c6: #c47a3e;
+  --c-other: #6f7a74;
+  --grid: #26302b;
+
+  --pos: #5cc99d;
+  --neg: #ef8aa2;
+  --warn: #e7b25a;
+  --warn-soft: #3a2f17;
+  --danger: #f08a80;
+  --danger-soft: #3d1f1d;
+  --ok-soft: #1c3329;
+
+  --shadow-pop: 0 18px 48px -12px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
+}
+
+@theme inline {
+  --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-brand: var(--brand);
+  --color-brand-2: var(--brand-2);
+  --color-on-brand: var(--on-brand);
+  --color-on-brand-2: var(--on-brand-2);
+  --color-brand-soft: var(--brand-soft);
+  --color-accent: var(--accent);
+  --color-income: var(--income);
+  --color-expense: var(--expense);
+  --color-need: var(--need);
+  --color-want: var(--want);
+  --color-pos: var(--pos);
+  --color-neg: var(--neg);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ok-soft: var(--ok-soft);
+
+  --shadow-pop: var(--shadow-pop);
+
+  --animate-sheet-up: sheet-up 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-fade-in: fade-in 0.2s ease-out;
+  --animate-pop-in: pop-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-flash: flash 1.6s ease-out;
+
+  @keyframes sheet-up {
+    from { transform: translateY(24px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop-in {
+    from { transform: scale(0.96); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+  @keyframes flash {
+    0% { background-color: var(--brand-soft); }
+    100% { background-color: transparent; }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+    font-feature-settings: 'ss01' on;
+    min-height: 100dvh;
+    overscroll-behavior-y: none;
+  }
+  button, [role='button'] {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible {
+    outline: 2px solid var(--need);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+  input, textarea, select {
+    font: inherit;
+    color: inherit;
+  }
+  input[type='date'], input[type='time'] {
+    min-height: 1.5em;
+  }
+  ::selection {
+    background: var(--brand-soft);
+  }
+}
+
+@layer utilities {
+  .tnum { font-variant-numeric: tabular-nums; }
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+  .pt-safe { padding-top: env(safe-area-inset-top); }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
