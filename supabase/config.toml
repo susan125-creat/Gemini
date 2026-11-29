@@ -1,0 +1,31 @@
+# Konfigurasi minimal untuk Supabase CLI (pengembangan lokal: `supabase start`).
+# Nilai lain memakai default CLI.
+project_id = "duit-kita"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 17
+
+[realtime]
+enabled = true
+
+[storage]
+enabled = true
+file_size_limit = "5MiB"
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:4173"]
+# WAJIB: DUIT KITA memakai sesi anonim sebagai identitas perangkat (tanpa login).
+enable_anonymous_sign_ins = true
+enable_signup = true
+
+[auth.email]
+enable_signup = false

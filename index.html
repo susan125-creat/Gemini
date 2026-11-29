@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>DUIT KITA — keuangan bersama</title>
+    <meta name="description" content="Kelola uang bareng, lebih transparan, lebih teratur. Catat pendapatan & pengeluaran berdua, tersinkron realtime." />
+    <meta name="theme-color" content="#0F3B30" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Duit Kita" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      // Terapkan tema sebelum render agar tidak berkedip
+      (function () {
+        try {
+          var t = localStorage.getItem('dk:theme') || 'system';
+          var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #0F3B30; color: #EAF2EC; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; z-index: 100; transition: opacity .35s ease; }
+      #splash.hide { opacity: 0; pointer-events: none; }
+      #splash .mark { width: 64px; height: 44px; position: relative; }
+      #splash .mark i { position: absolute; top: 0; width: 44px; height: 44px; border-radius: 50%; }
+      #splash .mark i:first-child { left: 0; background: #EAF2EC; }
+      #splash .mark i:last-child { left: 20px; border: 3px solid #E5A031; box-sizing: border-box; animation: dk-orbit 1.4s ease-in-out infinite; }
+      #splash h1 { margin: 6px 0 0; font-size: 22px; letter-spacing: .02em; font-weight: 800; }
+      #splash p { margin: 0; font-size: 14px; opacity: .72; }
+      @keyframes dk-orbit { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-12px); } }
+      @media (prefers-reduced-motion: reduce) { #splash .mark i:last-child { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <div id="splash" role="status" aria-label="Memuat DUIT KITA">
+      <div class="mark" aria-hidden="true"><i></i><i></i></div>
+      <h1>DUIT KITA</h1>
+      <p>“Uang jelas, hubungan tenang.”</p>
+    </div>
+    <div id="root"></div>
+    <noscript>DUIT KITA membutuhkan JavaScript.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
