@@ -17,6 +17,7 @@ export const supabase: SupabaseClient = createClient(url ?? 'http://localhost', 
     detectSessionInUrl: false,
     storageKey: 'dk:device-session',
   },
+  db: { schema: 'public' },
   realtime: { params: { eventsPerSecond: 20 } },
   global: { headers: { 'x-client-info': 'duit-kita-web/1.0' } },
 });
