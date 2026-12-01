@@ -7,17 +7,18 @@ import { combineDateTime, toDateInput, toTimeInput } from '@/lib/dates';
 import { formatRp, isValidAmount } from '@/lib/money';
 import { errorMessage } from '@/lib/errors';
 import { addTransaction, closeSheet, toast, updateTransaction, useApp } from '@/store/app';
-import { useCategoryTree, useMe } from '@/hooks/useRoom';
+import { useCategoryTree } from '@/hooks/useRoom';
+import { useWallets, useWalletScope } from '@/hooks/useWallets';
 import { Sheet } from '@/components/ui/Sheet';
 import { AmountInput } from '@/components/ui/AmountInput';
 import { Segmented } from '@/components/ui/Segmented';
 import { Chip } from '@/components/ui/Chip';
 import { Field, TextArea, TextInput } from '@/components/ui/Field';
 import { Button } from '@/components/ui/Button';
-import { Avatar } from '@/components/ui/Avatar';
+import { WalletSelect } from '@/components/wallet/WalletUI';
 import { CategoryEditor } from './CategoryEditor';
 
-const TITLES: Record<TxType, string> = { expense: 'Catat pengeluaran', income: 'Catat pendapatan', transfer: 'Transfer internal' };
+const TITLES: Record<TxType, string> = { expense: 'Catat pengeluaran', income: 'Catat pendapatan', transfer: 'Transfer antar-wallet' };
 const SAVE: Record<TxType, string> = { expense: 'Simpan pengeluaran', income: 'Simpan pendapatan', transfer: 'Simpan transfer' };
 
 export function TxFormSheet() {
@@ -34,9 +35,10 @@ export function TxFormSheet() {
 }
 
 function TxForm({ initialType, editing }: { initialType: TxType; editing: Transaction | null }) {
-  const people = useApp((s) => s.people);
   const online = useApp((s) => s.online);
-  const { person: mePerson } = useMe();
+  const allWallets = useApp((s) => s.wallets);
+  const w = useWallets();
+  const { defaultWallet } = useWalletScope();
   const expenseTree = useCategoryTree('expense');
   const incomeTree = useCategoryTree('income');
 
@@ -52,8 +54,26 @@ function TxForm({ initialType, editing }: { initialType: TxType; editing: Transa
   const [method, setMethod] = useState<PaymentMethod | null>(editing?.payment_method ?? (initialType === 'income' ? 'bank' : 'cash'));
   const [date, setDate] = useState(toDateInput(editing ? new Date(editing.occurred_at) : now));
   const [time, setTime] = useState(toTimeInput(editing ? new Date(editing.occurred_at) : now));
-  const [fromId, setFromId] = useState<string | null>(editing?.from_person_id ?? mePerson?.id ?? null);
-  const [toId, setToId] = useState<string | null>(editing?.to_person_id ?? people.find((p) => p.id !== mePerson?.id)?.id ?? null);
+  // Wallet: default = wallet aktif (jika bisa diisi), tetap bisa diganti
+  const [walletId, setWalletId] = useState<string | null>(editing?.wallet_id ?? defaultWallet?.id ?? null);
+  const pickDest = (src: string | null) => {
+    const options = w.visible.filter((x) => x.active && x.id !== src);
+    return (options.find((x) => x.kind === 'shared') ?? options[0])?.id ?? null;
+  };
+  const [destId, setDestId] = useState<string | null>(editing?.destination_wallet_id ?? pickDest(editing?.wallet_id ?? defaultWallet?.id ?? null));
+  // Saat mengubah transaksi di wallet nonaktif, wallet itu tetap muncul di pilihan
+  const sourceOptions = useMemo(() => {
+    const list = [...w.writable];
+    const cur = editing ? allWallets.find((x) => x.id === editing.wallet_id) : undefined;
+    if (cur && !list.some((x) => x.id === cur.id)) list.push(cur);
+    return list;
+  }, [w.writable, allWallets, editing]);
+  const destOptions = useMemo(() => {
+    const list = w.visible.filter((x) => x.active);
+    const cur = editing?.destination_wallet_id ? allWallets.find((x) => x.id === editing.destination_wallet_id) : undefined;
+    if (cur && !list.some((x) => x.id === cur.id)) list.push(cur);
+    return list;
+  }, [w.visible, allWallets, editing]);
   const [receipt, setReceipt] = useState<File | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [removeReceipt, setRemoveReceipt] = useState(false);
@@ -94,13 +114,14 @@ function TxForm({ initialType, editing }: { initialType: TxType; editing: Transa
     if (!isValidAmount(amount)) e.amount = 'Isi nominal lebih dari Rp0.';
     if (type !== 'transfer' && !categoryId) e.category = type === 'income' ? 'Pilih sumber pendapatan.' : 'Pilih kategori.';
     if (type === 'expense' && !necessity) e.necessity = 'Pilih Kebutuhan atau Keinginan.';
+    if (!walletId) e.wallet = 'Pilih wallet.';
     if (type === 'transfer') {
-      if (!fromId || !toId) e.transfer = 'Pilih pengirim dan penerima.';
-      else if (fromId === toId) e.transfer = 'Pengirim dan penerima harus berbeda.';
+      if (!walletId || !destId) e.transfer = 'Pilih wallet asal dan tujuan.';
+      else if (walletId === destId) e.transfer = 'Wallet asal dan tujuan harus berbeda.';
     }
     if (!date) e.date = 'Isi tanggal.';
     return e;
-  }, [amount, type, categoryId, necessity, fromId, toId, date]);
+  }, [amount, type, categoryId, necessity, walletId, destId, date]);
 
   const submit = async () => {
     setTried(true);
@@ -116,8 +137,8 @@ function TxForm({ initialType, editing }: { initialType: TxType; editing: Transa
       note: note.trim() || null,
       payment_method: method,
       occurred_at: combineDateTime(date, time),
-      from_person_id: type === 'transfer' ? fromId : null,
-      to_person_id: type === 'transfer' ? toId : null,
+      wallet_id: walletId!,
+      destination_wallet_id: type === 'transfer' ? destId : null,
       receipt_path: removeReceipt ? null : editing?.receipt_path ?? null,
     };
     try {
@@ -158,20 +179,30 @@ function TxForm({ initialType, editing }: { initialType: TxType; editing: Transa
         {err('amount') && <p className="mt-1.5 text-[13px] font-medium text-danger">{err('amount')}</p>}
       </div>
 
-      {type === 'transfer' ? (
-        <Field label="Dari siapa ke siapa" error={err('transfer')}>
-          {people.length < 2 ? (
-            <p className="rounded-2xl bg-surface-2 p-4 text-[14px] text-ink-2">Transfer internal butuh minimal dua orang di ruang ini. Ajak pasanganmu bergabung dulu lewat kode ruang.</p>
-          ) : (
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <PersonPick label="Dari" people={people} value={fromId} onChange={setFromId} />
-              <span className="pt-6 text-ink-3" aria-hidden>→</span>
-              <PersonPick label="Ke" people={people} value={toId} onChange={setToId} />
+      {sourceOptions.length === 0 ? (
+        <p className="rounded-2xl bg-surface-2 p-4 text-[14px] text-ink-2">Belum ada wallet yang bisa kamu isi. Buat wallet baru dari menu pemilih wallet.</p>
+      ) : type === 'transfer' ? (
+        <Field label="Pindahkan uang" error={err('transfer')}>
+          <div className="space-y-2">
+            <div>
+              <p className="mb-1.5 text-[12px] font-semibold text-ink-3">Dari wallet</p>
+              <WalletSelect id="tx-wallet-from" value={walletId} wallets={sourceOptions}
+                onChange={(v) => { setWalletId(v); if (v === destId) setDestId(pickDest(v)); }} />
             </div>
-          )}
-          <p className="mt-2 text-[13px] text-ink-3">Transfer antar kalian tidak dihitung sebagai pengeluaran, jadi saldo bersama tetap akurat.</p>
+            <div>
+              <p className="mb-1.5 text-[12px] font-semibold text-ink-3">Ke wallet</p>
+              <WalletSelect id="tx-wallet-to" value={destId} wallets={destOptions} exclude={walletId} onChange={setDestId} />
+            </div>
+          </div>
+          <p className="mt-2 text-[13px] text-ink-3">Transfer hanya memindahkan uang: saldo wallet asal berkurang, wallet tujuan bertambah. Tidak dihitung sebagai pendapatan atau pengeluaran.</p>
         </Field>
       ) : (
+        <Field label={type === 'income' ? 'Masuk ke wallet' : 'Ambil dari wallet'} htmlFor="tx-wallet" error={err('wallet')}>
+          <WalletSelect id="tx-wallet" value={walletId} wallets={sourceOptions} onChange={setWalletId} />
+        </Field>
+      )}
+
+      {type !== 'transfer' && (
         <Field label={type === 'income' ? 'Sumber' : 'Kategori'} error={err('category')}>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             {tree.map(({ parent }) => {
@@ -297,7 +328,7 @@ function TxForm({ initialType, editing }: { initialType: TxType; editing: Transa
       )}
 
       <div className="sticky bottom-0 -mx-5 border-t border-line bg-surface px-5 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-3 sm:-mx-6 sm:px-6">
-        <Button block size="lg" loading={busy} onClick={submit} disabled={type === 'transfer' && people.length < 2}>
+        <Button block size="lg" loading={busy} onClick={submit} disabled={sourceOptions.length === 0 || (type === 'transfer' && destOptions.length < 2)}>
           {editing ? 'Simpan perubahan' : SAVE[type]}
         </Button>
       </div>
@@ -317,19 +348,3 @@ function TxForm({ initialType, editing }: { initialType: TxType; editing: Transa
   );
 }
 
-function PersonPick({ label, people, value, onChange }: { label: string; people: { id: string; name: string; avatar: string | null; color: number; avatar_path: string | null }[]; value: string | null; onChange: (v: string) => void }) {
-  return (
-    <div>
-      <p className="mb-1.5 text-[12px] font-semibold text-ink-3">{label}</p>
-      <div className="space-y-1.5">
-        {people.map((p) => (
-          <button key={p.id} type="button" onClick={() => onChange(p.id)} aria-pressed={value === p.id}
-            className={clsx('flex w-full items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-[14px] font-semibold transition', value === p.id ? 'border-ink bg-surface' : 'border-line bg-surface-2 text-ink-2')}>
-            <Avatar person={p} size={26} />
-            <span className="truncate">{p.name}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}

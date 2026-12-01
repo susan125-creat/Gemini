@@ -5,6 +5,34 @@ export type Platform = 'android' | 'ios' | 'windows' | 'macos' | 'linux' | 'othe
 export type FormFactor = 'phone' | 'tablet' | 'desktop';
 export type Frequency = 'weekly' | 'monthly' | 'yearly';
 export type PaymentMethod = 'cash' | 'bank' | 'qris' | 'ewallet' | 'debit' | 'credit' | 'gojek' | 'grab' | 'other';
+export type WalletKind = 'personal' | 'shared';
+/** owner = pemilik, shared = anggota wallet bersama, viewer = hanya melihat (VIEW ONLY). */
+export type WalletRole = 'owner' | 'shared' | 'viewer';
+
+export interface Wallet {
+  id: string;
+  room_id: string;
+  name: string;
+  icon: string | null;
+  color: number;
+  kind: WalletKind;
+  /** Wajib untuk wallet pribadi, null untuk wallet bersama. */
+  owner_person_id: string | null;
+  description: string | null;
+  active: boolean;
+  sort_order: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WalletAccess {
+  wallet_id: string;
+  room_id: string;
+  person_id: string;
+  role: WalletRole;
+  created_at: string;
+}
 
 export interface Room {
   id: string;
@@ -71,6 +99,13 @@ export interface Transaction {
   payment_method: PaymentMethod | null;
   occurred_at: string;
   person_id: string;
+  /** Wallet tempat uang masuk (pendapatan) / keluar (pengeluaran) / sumber transfer. */
+  wallet_id: string;
+  /** Transfer: wallet sumber (= wallet_id) dan tujuan, dengan satu transfer_id. */
+  source_wallet_id: string | null;
+  destination_wallet_id: string | null;
+  transfer_id: string | null;
+  /** Kolom lama (transfer antar-orang sebelum ada wallet). */
   from_person_id: string | null;
   to_person_id: string | null;
   receipt_path: string | null;
@@ -90,6 +125,7 @@ export interface Transaction {
 export interface Budget {
   id: string;
   room_id: string;
+  wallet_id: string;
   category_id: string | null;
   amount: number;
   created_by: string | null;
@@ -100,6 +136,7 @@ export interface Budget {
 export interface Recurring {
   id: string;
   room_id: string;
+  wallet_id: string;
   name: string;
   type: 'income' | 'expense';
   amount: number;
@@ -150,7 +187,7 @@ export type TxDraft = Pick<
   | 'note'
   | 'payment_method'
   | 'occurred_at'
-  | 'from_person_id'
-  | 'to_person_id'
+  | 'wallet_id'
+  | 'destination_wallet_id'
   | 'receipt_path'
 >;

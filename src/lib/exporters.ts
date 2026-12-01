@@ -1,5 +1,5 @@
 /** Ekspor transaksi ke CSV, Excel (.xlsx), dan PDF — dibuat di perangkat. */
-import type { Category, Person, Transaction } from './types';
+import type { Category, Person, Transaction, Wallet } from './types';
 import { NECESSITY_LABEL, TX_TYPE_LABEL, paymentLabel } from './constants';
 import { fmt, type Period } from './dates';
 import { totals } from './analytics';
@@ -9,6 +9,7 @@ export interface ExportContext {
   roomName: string;
   categories: Category[];
   people: Person[];
+  wallets?: Wallet[];
   period: Period | null;
   periodLabel: string;
 }
@@ -16,6 +17,7 @@ export interface ExportContext {
 export interface ExportRow {
   tanggal: string;
   jam: string;
+  wallet: string;
   pengguna: string;
   jenis: string;
   kategori: string;
@@ -30,6 +32,7 @@ export interface ExportRow {
 export const EXPORT_HEADERS: { key: keyof ExportRow; label: string }[] = [
   { key: 'tanggal', label: 'Tanggal' },
   { key: 'jam', label: 'Jam' },
+  { key: 'wallet', label: 'Wallet' },
   { key: 'pengguna', label: 'Pengguna' },
   { key: 'jenis', label: 'Jenis transaksi' },
   { key: 'kategori', label: 'Kategori' },
@@ -44,18 +47,21 @@ export const EXPORT_HEADERS: { key: keyof ExportRow; label: string }[] = [
 export function toRows(txs: Transaction[], ctx: ExportContext): ExportRow[] {
   const cat = new Map(ctx.categories.map((c) => [c.id, c.name]));
   const person = new Map(ctx.people.map((p) => [p.id, p.name]));
+  const wallet = new Map((ctx.wallets ?? []).map((w) => [w.id, w.name]));
+  const wname = (id: string | null | undefined) => (id && wallet.get(id)) || '?';
   return [...txs]
     .filter((t) => !t.deleted_at)
     .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at))
     .map((t) => ({
       tanggal: fmt(t.occurred_at, 'dd/MM/yyyy'),
       jam: fmt(t.occurred_at, 'HH:mm'),
+      wallet: wname(t.wallet_id),
       pengguna: person.get(t.person_id) ?? '',
       jenis: TX_TYPE_LABEL[t.type],
-      kategori: t.type === 'transfer' ? 'Transfer internal' : (t.category_id && cat.get(t.category_id)) || '',
+      kategori: t.type === 'transfer' ? 'Transfer antar-wallet' : (t.category_id && cat.get(t.category_id)) || '',
       subkategori:
         t.type === 'transfer'
-          ? `${person.get(t.from_person_id ?? '') ?? '?'} ke ${person.get(t.to_person_id ?? '') ?? '?'}`
+          ? `${wname(t.source_wallet_id ?? t.wallet_id)} ke ${wname(t.destination_wallet_id)}`
           : (t.subcategory_id && cat.get(t.subcategory_id)) || '',
       klasifikasi: t.necessity ? NECESSITY_LABEL[t.necessity] : '',
       nominal: t.amount,
@@ -109,13 +115,13 @@ export async function exportExcel(txs: Transaction[], ctx: ExportContext) {
   const t = totals(txs);
   const summary = [
     [],
-    [{ value: 'Total pendapatan', fontWeight: 'bold' as const }, ...Array(6).fill(null), { value: t.income, type: Number, format: '"Rp"#,##0', fontWeight: 'bold' as const }],
-    [{ value: 'Total pengeluaran', fontWeight: 'bold' as const }, ...Array(6).fill(null), { value: t.expense, type: Number, format: '"Rp"#,##0', fontWeight: 'bold' as const }],
-    [{ value: 'Sisa', fontWeight: 'bold' as const }, ...Array(6).fill(null), { value: t.net, type: Number, format: '"Rp"#,##0', fontWeight: 'bold' as const }],
+    [{ value: 'Total pendapatan', fontWeight: 'bold' as const }, ...Array(7).fill(null), { value: t.income, type: Number, format: '"Rp"#,##0', fontWeight: 'bold' as const }],
+    [{ value: 'Total pengeluaran', fontWeight: 'bold' as const }, ...Array(7).fill(null), { value: t.expense, type: Number, format: '"Rp"#,##0', fontWeight: 'bold' as const }],
+    [{ value: 'Sisa', fontWeight: 'bold' as const }, ...Array(7).fill(null), { value: t.net, type: Number, format: '"Rp"#,##0', fontWeight: 'bold' as const }],
   ];
   const blob = await writeXlsxFile([header, ...body, ...summary] as never, {
     sheet: 'Transaksi',
-    columns: [{ width: 12 }, { width: 7 }, { width: 14 }, { width: 18 }, { width: 16 }, { width: 18 }, { width: 20 }, { width: 16 }, { width: 18 }, { width: 28 }, { width: 32 }],
+    columns: [{ width: 12 }, { width: 7 }, { width: 18 }, { width: 14 }, { width: 18 }, { width: 16 }, { width: 22 }, { width: 20 }, { width: 16 }, { width: 18 }, { width: 28 }, { width: 32 }],
     stickyRowsCount: 1,
   }).toBlob();
   downloadBlob(blob, `${fileBase(ctx)}.xlsx`);
@@ -169,7 +175,7 @@ export async function exportPDF(txs: Transaction[], ctx: ExportContext) {
     styles: { font: 'helvetica', fontSize: 7.5, cellPadding: 4, textColor: [20, 33, 28], lineColor: [227, 230, 224], lineWidth: 0.5 },
     headStyles: { fillColor: [225, 237, 230], textColor: [15, 59, 48], fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [247, 248, 245] },
-    columnStyles: { 7: { halign: 'right', fontStyle: 'bold' } },
+    columnStyles: { 8: { halign: 'right', fontStyle: 'bold' } },
     margin: { left: 36, right: 36 },
     didDrawPage: () => {
       const h = doc.internal.pageSize.getHeight();

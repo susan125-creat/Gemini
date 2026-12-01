@@ -13,10 +13,12 @@ export function BigMoney({ value, className, signed }: { value: number; classNam
   );
 }
 
-export function TxAmount({ type, amount, className }: { type: 'income' | 'expense' | 'transfer'; amount: number; className?: string }) {
+/** direction: arah transfer relatif terhadap wallet yang sedang dilihat. */
+export function TxAmount({ type, amount, className, direction }: { type: 'income' | 'expense' | 'transfer'; amount: number; className?: string; direction?: 'in' | 'out' | 'internal' }) {
+  const sign = type === 'income' ? '+' : type === 'expense' ? '−' : direction === 'in' ? '+' : direction === 'out' ? '−' : '';
   return (
     <span className={clsx('tnum whitespace-nowrap font-bold', type === 'income' ? 'text-pos' : type === 'transfer' ? 'text-ink-2' : 'text-ink', className)}>
-      {type === 'income' ? '+' : type === 'expense' ? '−' : ''}{formatRp(amount)}
+      {sign}{formatRp(amount)}
     </span>
   );
 }

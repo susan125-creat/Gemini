@@ -25,6 +25,7 @@ function tx(p: Partial<Transaction>): Transaction {
   return {
     id: `t${n}`, room_id: room, type: 'expense', amount: 0, category_id: null, subcategory_id: null, necessity: null,
     reason: null, note: null, payment_method: 'cash', occurred_at: '2026-11-15T05:00:00.000Z', person_id: 'ikhsan',
+    wallet_id: 'w-ikhsan', source_wallet_id: null, destination_wallet_id: null, transfer_id: null,
     from_person_id: null, to_person_id: null, receipt_path: null, recurring_id: null, recurring_due: null,
     created_by: 'd1', updated_by: null, created_at: '', updated_at: '', deleted_at: null, deleted_by: null, version: 1, ...p,
   };
@@ -98,9 +99,9 @@ describe('analytics', () => {
 
   it('budget: peringatan 80% dan lewat 100%', () => {
     const budgets: Budget[] = [
-      { id: 'b1', room_id: room, category_id: 'jajan', amount: 70_000, created_by: null, created_at: '', updated_at: '' },
-      { id: 'b2', room_id: room, category_id: 'trans', amount: 15_000, created_by: null, created_at: '', updated_at: '' },
-      { id: 'b3', room_id: room, category_id: null, amount: 1_000_000, created_by: null, created_at: '', updated_at: '' },
+      { id: 'b1', room_id: room, wallet_id: 'w-ikhsan', category_id: 'jajan', amount: 70_000, created_by: null, created_at: '', updated_at: '' },
+      { id: 'b2', room_id: room, wallet_id: 'w-ikhsan', category_id: 'trans', amount: 15_000, created_by: null, created_at: '', updated_at: '' },
+      { id: 'b3', room_id: room, wallet_id: 'w-ikhsan', category_id: null, amount: 1_000_000, created_by: null, created_at: '', updated_at: '' },
     ];
     const u = budgetUsage(budgets, data, categories, nov);
     expect(u[0].label).toBe('Total pengeluaran');

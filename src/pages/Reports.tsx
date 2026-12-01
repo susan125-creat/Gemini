@@ -17,12 +17,15 @@ import { filterPeriod, live } from '@/lib/analytics';
 import { Sheet } from '@/components/ui/Sheet';
 import { Field, TextInput } from '@/components/ui/Field';
 import { Segmented } from '@/components/ui/Segmented';
+import { useWalletScope } from '@/hooks/useWallets';
+import { WalletSwitcher } from '@/components/wallet/WalletUI';
 
 export function Reports() {
-  const transactions = useApp((s) => s.transactions);
+  const { txs: transactions, scope, wallet } = useWalletScope();
   const categories = useApp((s) => s.categories);
   const people = useApp((s) => s.people);
-  const budgets = useApp((s) => s.budgets);
+  const allBudgets = useApp((s) => s.budgets);
+  const budgets = useMemo(() => allBudgets.filter((b) => scope.has(b.wallet_id)), [allBudgets, scope]);
   const room = useApp((s) => s.room);
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [exportOpen, setExportOpen] = useState(false);
@@ -49,7 +52,7 @@ export function Reports() {
     <div className="space-y-5">
       <PageHeader
         title={`Laporan ${fmtMonth(month)}`}
-        sub={isCurrent ? 'Bulan berjalan, diperbarui setiap ada transaksi baru' : `${fmt(month, 'd MMM')} – ${fmt(new Date(addMonths(month, 1).getTime() - 1), 'd MMM yyyy')}`}
+        sub={`${wallet ? wallet.name : 'Semua wallet'} · ${isCurrent ? 'Bulan berjalan, diperbarui setiap ada transaksi baru' : `${fmt(month, 'd MMM')} – ${fmt(new Date(addMonths(month, 1).getTime() - 1), 'd MMM yyyy')}`}`}
         action={
           <div className="flex items-center gap-1">
             <IconButton label="Bulan sebelumnya" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeft className="size-5" /></IconButton>
@@ -58,6 +61,9 @@ export function Reports() {
           </div>
         }
       />
+
+      <WalletSwitcher compact />
+      <p className="-mt-2 text-[12.5px] text-ink-3">Transfer antar-wallet tidak dihitung sebagai pendapatan atau pengeluaran.</p>
 
       <div className="flex gap-2 lg:hidden">
         <Link to="/statistik" className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-line bg-surface py-3 text-[14px] font-semibold"><BarChart3 className="size-4" /> Statistik & grafik</Link>
@@ -200,9 +206,10 @@ function Change({ row }: { row: ReturnType<typeof compareSummaries>[number] }) {
 }
 
 export function ExportSheet({ open, onClose, initialMonth }: { open: boolean; onClose: () => void; initialMonth?: Date }) {
-  const transactions = useApp((s) => s.transactions);
+  const { txs: transactions, wallet } = useWalletScope();
   const categories = useApp((s) => s.categories);
   const people = useApp((s) => s.people);
+  const wallets = useApp((s) => s.wallets);
   const room = useApp((s) => s.room);
   const [mode, setMode] = useState<'month' | 'custom' | 'all'>('month');
   const [from, setFrom] = useState(toDateInput(initialMonth ?? startOfMonth(new Date())));
@@ -223,7 +230,7 @@ export function ExportSheet({ open, onClose, initialMonth }: { open: boolean; on
   const run = async (kind: 'csv' | 'xlsx' | 'pdf') => {
     setBusy(kind);
     try {
-      const ctx = { roomName: room?.name ?? 'DUIT KITA', categories, people, period, periodLabel: label };
+      const ctx = { roomName: room?.name ?? 'DUIT KITA', categories, people, wallets, period, periodLabel: `${label} · ${wallet ? wallet.name : 'semua wallet'}` };
       if (kind === 'csv') exportCSV(list, ctx);
       else if (kind === 'xlsx') await exportExcel(list, ctx);
       else await exportPDF(list, ctx);
@@ -245,7 +252,7 @@ export function ExportSheet({ open, onClose, initialMonth }: { open: boolean; on
             <Field label="Sampai" htmlFor="exp-to"><TextInput id="exp-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
           </div>
         )}
-        <p className="text-[14px] text-ink-2"><b className="text-ink">{list.length} transaksi</b> pada periode {label}. Berisi tanggal, jam, pengguna, jenis, kategori, subkategori, kebutuhan/keinginan, nominal, metode pembayaran, dan catatan.</p>
+        <p className="text-[14px] text-ink-2"><b className="text-ink">{list.length} transaksi</b> di {wallet ? wallet.name : 'semua wallet'} pada periode {label}. Berisi tanggal, jam, wallet, pengguna, jenis, kategori, subkategori, kebutuhan/keinginan, nominal, metode pembayaran, dan catatan. Ganti wallet aktif untuk mengekspor wallet lain.</p>
         <div className="grid gap-2 sm:grid-cols-3">
           <Button variant="outline" loading={busy === 'csv'} disabled={!list.length} onClick={() => run('csv')} icon={<FileText className="size-4" />}>CSV</Button>
           <Button variant="outline" loading={busy === 'xlsx'} disabled={!list.length} onClick={() => run('xlsx')} icon={<FileSpreadsheet className="size-4" />}>Excel</Button>

@@ -1,10 +1,11 @@
 import { memo, useMemo } from 'react';
 import clsx from 'clsx';
 import { ArrowLeftRight, CloudOff } from 'lucide-react';
-import type { Category, Person, Transaction } from '@/lib/types';
+import type { Category, Person, Transaction, Wallet } from '@/lib/types';
 import { dayHeading, fmtTime, toDateInput } from '@/lib/dates';
 import { formatRp } from '@/lib/money';
 import { slotColor, NECESSITY_LABEL } from '@/lib/constants';
+import { transferDirection, type WalletScope } from '@/lib/wallets';
 import { TxAmount } from '@/components/ui/Money';
 import { openDetail } from '@/store/app';
 
@@ -26,12 +27,20 @@ export function CategoryTile({ icon, color, size = 42, transfer }: { icon?: stri
 export interface TxLookups {
   categories: Map<string, Category>;
   people: Map<string, Person>;
+  wallets?: Map<string, Wallet>;
 }
 
-export function txTitle(t: Transaction, l: TxLookups): string {
+export const walletName = (id: string | null | undefined, l: TxLookups) =>
+  (id && l.wallets?.get(id)?.name) || 'wallet lain';
+
+/** Judul transaksi. Transfer ditulis relatif terhadap wallet yang sedang dilihat. */
+export function txTitle(t: Transaction, l: TxLookups, scope?: WalletScope | null): string {
   if (t.type === 'transfer') {
-    const from = l.people.get(t.from_person_id ?? '')?.name ?? '?';
-    const to = l.people.get(t.to_person_id ?? '')?.name ?? '?';
+    const from = walletName(t.source_wallet_id ?? t.wallet_id, l);
+    const to = walletName(t.destination_wallet_id, l);
+    const dir = transferDirection(t, scope ?? null);
+    if (dir === 'out') return `Transfer ke ${to}`;
+    if (dir === 'in') return `Transfer dari ${from}`;
     return `${from} → ${to}`;
   }
   const sub = t.subcategory_id ? l.categories.get(t.subcategory_id) : undefined;
@@ -44,11 +53,13 @@ export function txIcon(t: Transaction, l: TxLookups) {
   return { icon: cat?.icon ?? null, color: cat?.color ?? null };
 }
 
-export const TxRow = memo(function TxRow({ t, l, showDate, balanceAfter }: { t: Transaction; l: TxLookups; showDate?: boolean; balanceAfter?: number }) {
+export const TxRow = memo(function TxRow({ t, l, showDate, balanceAfter, scope }: { t: Transaction; l: TxLookups; showDate?: boolean; balanceAfter?: number; scope?: WalletScope | null }) {
   const { icon, color } = txIcon(t, l);
   const who = l.people.get(t.person_id)?.name ?? '—';
-  const title = txTitle(t, l);
-  const desc = t.note || t.reason;
+  const title = txTitle(t, l, scope);
+  // Saat melihat beberapa wallet sekaligus, tampilkan wallet transaksi
+  const wallet = t.type !== 'transfer' && (!scope || scope.size > 1) ? l.wallets?.get(t.wallet_id) : undefined;
+  const desc = [wallet ? `${wallet.icon ?? ''} ${wallet.name}`.trim() : null, t.note || t.reason].filter(Boolean).join(' · ');
   return (
     <li>
       <button
@@ -75,7 +86,7 @@ export const TxRow = memo(function TxRow({ t, l, showDate, balanceAfter }: { t: 
           </span>
         </span>
         <span className="flex flex-col items-end">
-          <TxAmount type={t.type} amount={t.amount} className="text-[15px]" />
+          <TxAmount type={t.type} amount={t.amount} className="text-[15px]" direction={t.type === 'transfer' ? transferDirection(t, scope ?? null) : undefined} />
           {balanceAfter !== undefined ? (
             <span className="mt-0.5 tnum text-[11.5px] text-ink-3">saldo {formatRp(balanceAfter)}</span>
           ) : desc ? (
@@ -88,7 +99,7 @@ export const TxRow = memo(function TxRow({ t, l, showDate, balanceAfter }: { t: 
 });
 
 /** Timeline transaksi dikelompokkan per hari, dengan total pengeluaran harian. */
-export function TxTimeline({ txs, l, limit }: { txs: Transaction[]; l: TxLookups; limit?: number }) {
+export function TxTimeline({ txs, l, limit, scope }: { txs: Transaction[]; l: TxLookups; limit?: number; scope?: WalletScope | null }) {
   const groups = useMemo(() => {
     const list = limit ? txs.slice(0, limit) : txs;
     const map = new Map<string, Transaction[]>();
@@ -115,7 +126,7 @@ export function TxTimeline({ txs, l, limit }: { txs: Transaction[]; l: TxLookups
                 {spent > 0 && <span>−{formatRp(spent)}</span>}
               </p>
             </div>
-            <ul className="-mx-2">{items.map((t) => <TxRow key={t.id} t={t} l={l} />)}</ul>
+            <ul className="-mx-2">{items.map((t) => <TxRow key={t.id} t={t} l={l} scope={scope} />)}</ul>
           </section>
         );
       })}

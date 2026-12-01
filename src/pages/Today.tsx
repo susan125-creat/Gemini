@@ -2,7 +2,10 @@ import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { openAdd, useApp } from '@/store/app';
 import { useLookups } from '@/hooks/useRoom';
+import { useWalletScope } from '@/hooks/useWallets';
 import { balance, filterPeriod, live, totals } from '@/lib/analytics';
+import { signedAmount, type WalletScope } from '@/lib/wallets';
+import { WalletSwitcher } from '@/components/wallet/WalletUI';
 import { addDays, dayPeriod, fmt, isToday, startOfDay, toDateInput } from '@/lib/dates';
 import { formatRp } from '@/lib/money';
 import { Card } from '@/components/ui/Section';
@@ -11,22 +14,22 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { TxRow } from '@/components/tx/TxList';
 
 export function Today() {
-  const transactions = useApp((s) => s.transactions);
+  const all = useApp((s) => s.transactions);
+  const { txs: transactions, scope, viewOnly } = useWalletScope();
   const l = useLookups();
   const [day, setDay] = useState(() => startOfDay(new Date()));
   const period = dayPeriod(day);
 
   const data = useMemo(() => {
     const items = filterPeriod(live(transactions), period).sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
-    const opening = balance(transactions, period.start);
+    const opening = balance(all, period.start, scope);
     let running = opening;
     const rows = items.map((t) => {
-      if (t.type === 'income') running += t.amount;
-      else if (t.type === 'expense') running -= t.amount;
+      running += signedAmount(t, scope);
       return { t, after: running };
     });
     return { rows, opening, closing: running, totals: totals(items) };
-  }, [transactions, period.start.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, transactions, scope, period.start.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const incomes = data.rows.filter((r) => r.t.type === 'income');
   const expenses = data.rows.filter((r) => r.t.type === 'expense');
@@ -53,6 +56,7 @@ export function Today() {
         </div>
       </header>
 
+      <WalletSwitcher compact className="mb-5" />
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-5 lg:order-2">
           <Card className="grid grid-cols-2 gap-4 p-5 lg:grid-cols-1">
@@ -78,14 +82,14 @@ export function Today() {
               <EmptyState
                 title={isToday(day) ? 'Belum ada transaksi hari ini.' : 'Tidak ada transaksi di tanggal ini.'}
                 body={isToday(day) ? 'Catat pengeluaran sekecil apa pun agar laporan kalian akurat.' : undefined}
-                action={isToday(day) ? <Button onClick={() => openAdd('expense')}>+ Tambah Transaksi</Button> : undefined}
+                action={isToday(day) && !viewOnly ? <Button onClick={() => openAdd('expense')}>+ Tambah Transaksi</Button> : undefined}
               />
             </Card>
           ) : (
             <>
-              {incomes.length > 0 && <DayGroup title="Pendapatan" rows={incomes} l={l} />}
-              {expenses.length > 0 && <DayGroup title="Pengeluaran" rows={expenses} l={l} total={data.totals.expense} />}
-              {transfers.length > 0 && <DayGroup title="Transfer internal" rows={transfers} l={l} />}
+              {incomes.length > 0 && <DayGroup title="Pendapatan" rows={incomes} l={l} scope={scope} />}
+              {expenses.length > 0 && <DayGroup title="Pengeluaran" rows={expenses} l={l} total={data.totals.expense} scope={scope} />}
+              {transfers.length > 0 && <DayGroup title="Transfer antar-wallet" rows={transfers} l={l} scope={scope} />}
             </>
           )}
         </div>
@@ -94,7 +98,7 @@ export function Today() {
   );
 }
 
-function DayGroup({ title, rows, l, total }: { title: string; rows: { t: import('@/lib/types').Transaction; after: number }[]; l: ReturnType<typeof useLookups>; total?: number }) {
+function DayGroup({ title, rows, l, total, scope }: { title: string; rows: { t: import('@/lib/types').Transaction; after: number }[]; l: ReturnType<typeof useLookups>; total?: number; scope: WalletScope }) {
   return (
     <Card className="p-5">
       <div className="flex items-baseline justify-between">
@@ -102,7 +106,7 @@ function DayGroup({ title, rows, l, total }: { title: string; rows: { t: import(
         {total !== undefined && <p className="tnum text-[14px] font-semibold text-ink-2">Total {formatRp(total)}</p>}
       </div>
       <ul className="-mx-2 mt-2">
-        {rows.map(({ t, after }) => <TxRow key={t.id} t={t} l={l} balanceAfter={after} />)}
+        {rows.map(({ t, after }) => <TxRow key={t.id} t={t} l={l} balanceAfter={after} scope={scope} />)}
       </ul>
     </Card>
   );

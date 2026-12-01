@@ -3,7 +3,7 @@
  * Sumber kebenaran tetap database cloud; cache selalu ditimpa oleh data server.
  */
 import { createStore, del, get, set } from 'idb-keyval';
-import type { Activity, Budget, Category, Device, Person, Recurring, Room, Transaction } from './types';
+import type { Activity, Budget, Category, Device, Person, Recurring, Room, Transaction, Wallet, WalletAccess } from './types';
 
 const store = typeof indexedDB !== 'undefined' ? createStore('duitkita', 'cache') : undefined;
 
@@ -18,6 +18,10 @@ export interface Snapshot {
   budgets: Budget[];
   recurring: Recurring[];
   activity: Activity[];
+  /** Opsional: snapshot dari versi sebelum ada wallet tidak punya kolom ini. */
+  wallets?: Wallet[];
+  walletAccess?: WalletAccess[];
+  activeWallet?: string;
 }
 
 export async function loadSnapshot(roomId: string): Promise<Snapshot | undefined> {

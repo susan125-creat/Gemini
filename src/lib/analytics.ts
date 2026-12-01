@@ -13,9 +13,10 @@ import {
   startOfDay, startOfMonth, startOfWeek, startOfYear,
 } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
-import type { Budget, Category, Person, Transaction } from './types';
+import type { Budget, Category, Person, Transaction, Wallet } from './types';
 import { inPeriod, type Period } from './dates';
 import { formatPct, formatRp, pctChange, percent } from './money';
+import { signedAmount, type WalletScope } from './wallets';
 
 export const live = (txs: Transaction[]) => txs.filter((t) => !t.deleted_at);
 
@@ -56,15 +57,19 @@ export function totals(txs: Transaction[]): Totals {
   return t;
 }
 
-/** Saldo keseluruhan ruang (semua waktu, atau sampai tanggal tertentu). */
-export function balance(txs: Transaction[], until?: Date): number {
+/**
+ * Saldo (semua waktu, atau sampai tanggal tertentu).
+ * Dengan scope: saldo gabungan wallet dalam scope — transfer masuk/keluar
+ * scope ikut dihitung, transfer antar wallet di dalam scope saling meniadakan.
+ * Tanpa scope: saldo seluruh ruang (transfer tidak mengubah apa pun).
+ */
+export function balance(txs: Transaction[], until?: Date, scope: WalletScope | null = null): number {
   let b = 0;
   const limit = until?.getTime();
   for (const x of txs) {
     if (x.deleted_at) continue;
     if (limit !== undefined && new Date(x.occurred_at).getTime() >= limit) continue;
-    if (x.type === 'income') b += x.amount;
-    else if (x.type === 'expense') b -= x.amount;
+    b += signedAmount(x, scope);
   }
   return b;
 }
@@ -396,6 +401,7 @@ export function budgetUsage(budgets: Budget[], txs: Transaction[], categories: C
       const cat = b.category_id ? byId.get(b.category_id) : undefined;
       const parent = cat?.parent_id ? byId.get(cat.parent_id) : cat;
       const spent = exp
+        .filter((t) => !b.wallet_id || t.wallet_id === b.wallet_id)
         .filter((t) => !b.category_id || t.category_id === b.category_id || t.subcategory_id === b.category_id)
         .reduce((s, t) => s + t.amount, 0);
       const pct = percent(spent, b.amount);
@@ -432,7 +438,7 @@ export interface Bucket {
   balanceEnd: number;
 }
 
-export function timeSeries(txs: Transaction[], granularity: Granularity, count: number, now = new Date()): Bucket[] {
+export function timeSeries(txs: Transaction[], granularity: Granularity, count: number, now = new Date(), scope: WalletScope | null = null): Bucket[] {
   const lv = live(txs);
   const startOf = granularity === 'week' ? (d: Date) => startOfWeek(d, { weekStartsOn: 1 })
     : granularity === 'month' ? startOfMonth : startOfYear;
@@ -454,15 +460,16 @@ export function timeSeries(txs: Transaction[], granularity: Granularity, count: 
     buckets.push({ key: s.toISOString(), label: label(s), start: s, end, income: 0, expense: 0, need: 0, want: 0, net: 0, balanceEnd: 0 });
   }
   if (!buckets.length) return buckets;
-  let running = balance(lv, buckets[0].start);
+  let running = balance(lv, buckets[0].start, scope);
   for (const b of buckets) {
-    const t = totals(filterPeriod(lv, { start: b.start, end: b.end }));
+    const inB = filterPeriod(lv, { start: b.start, end: b.end });
+    const t = totals(inB);
     b.income = t.income;
     b.expense = t.expense;
     b.need = t.need;
     b.want = t.want;
     b.net = t.net;
-    running += t.net;
+    running += inB.reduce((s, x) => s + signedAmount(x, scope), 0);
     b.balanceEnd = running;
   }
   return buckets;
@@ -495,7 +502,7 @@ export function dailySpending(txs: Transaction[], period: Period, now = new Date
 export function searchTransactions(
   txs: Transaction[],
   query: string,
-  ctx: { categories: Category[]; people: Person[]; paymentLabel: (v: Transaction['payment_method']) => string },
+  ctx: { categories: Category[]; people: Person[]; wallets?: Wallet[]; paymentLabel: (v: Transaction['payment_method']) => string },
 ): Transaction[] {
   const q = query.trim().toLowerCase();
   if (!q) return txs;
@@ -503,6 +510,7 @@ export function searchTransactions(
   const looksLikeAmount = /^(rp\.?\s*)?[\d.,\s]+$/i.test(q) && digits.length > 0;
   const catName = new Map(ctx.categories.map((c) => [c.id, c.name.toLowerCase()]));
   const personName = new Map(ctx.people.map((p) => [p.id, p.name.toLowerCase()]));
+  const walletName = new Map((ctx.wallets ?? []).map((w) => [w.id, w.name.toLowerCase()]));
   return txs.filter((t) => {
     if (looksLikeAmount) {
       return String(t.amount) === digits || String(t.amount).startsWith(digits) && digits.length >= 4;
@@ -514,6 +522,8 @@ export function searchTransactions(
       personName.get(t.person_id),
       t.from_person_id && personName.get(t.from_person_id),
       t.to_person_id && personName.get(t.to_person_id),
+      walletName.get(t.wallet_id),
+      t.destination_wallet_id && walletName.get(t.destination_wallet_id),
       ctx.paymentLabel(t.payment_method).toLowerCase(),
       t.type === 'income' ? 'pendapatan' : t.type === 'expense' ? 'pengeluaran' : 'transfer',
       t.necessity === 'need' ? 'kebutuhan' : t.necessity === 'want' ? 'keinginan' : '',

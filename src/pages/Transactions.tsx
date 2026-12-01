@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { openAdd, useApp } from '@/store/app';
 import { useLookups } from '@/hooks/useRoom';
+import { useWalletScope } from '@/hooks/useWallets';
+import { WalletSwitcher } from '@/components/wallet/WalletUI';
 import { live, searchTransactions, totals } from '@/lib/analytics';
 import { periodFor, inPeriod, toDateInput, startOfMonth, type PeriodKey } from '@/lib/dates';
 import { paymentLabel } from '@/lib/constants';
@@ -33,9 +35,10 @@ const PERIODS: { value: PeriodKey; label: string }[] = [
 ];
 
 export function Transactions() {
-  const transactions = useApp((s) => s.transactions);
+  const { txs: transactions, scope, wallet, viewOnly } = useWalletScope();
   const categories = useApp((s) => s.categories);
   const people = useApp((s) => s.people);
+  const wallets = useApp((s) => s.wallets);
   const l = useLookups();
   const [q, setQ] = useState('');
   const [type, setType] = useState<TypeFilter>('all');
@@ -50,14 +53,15 @@ export function Transactions() {
     if (type === 'income' || type === 'expense' || type === 'transfer') list = list.filter((t) => t.type === type);
     if (type === 'need' || type === 'want') list = list.filter((t) => t.necessity === type);
     if (personId !== 'all') list = list.filter((t) => t.person_id === personId || t.from_person_id === personId || t.to_person_id === personId);
-    return searchTransactions(list, q, { categories, people, paymentLabel });
-  }, [transactions, categories, people, q, type, periodKey, custom, personId]);
+    return searchTransactions(list, q, { categories, people, wallets, paymentLabel });
+  }, [transactions, categories, people, wallets, q, type, periodKey, custom, personId]);
 
   const sum = useMemo(() => totals(filtered), [filtered]);
 
   return (
     <div>
-      <PageHeader title="Transaksi" sub={`${transactions.length} transaksi tercatat`} action={<div className="hidden lg:block"><Button onClick={() => openAdd('expense')}>+ Tambah transaksi</Button></div>} />
+      <PageHeader title="Transaksi" sub={`${transactions.length} transaksi${wallet ? ` di ${wallet.name}` : ' di semua wallet'}`} action={viewOnly ? undefined : <div className="hidden lg:block"><Button onClick={() => openAdd('expense')}>+ Tambah transaksi</Button></div>} />
+      <WalletSwitcher compact className="mb-3" />
 
       <div className="sticky top-14 z-20 -mx-4 space-y-3 bg-[color-mix(in_srgb,var(--paper)_92%,transparent)] px-4 pb-3 pt-1 backdrop-blur-md sm:-mx-6 sm:px-6 lg:top-14 lg:-mx-10 lg:px-10">
         <label className="relative block">
@@ -105,12 +109,12 @@ export function Transactions() {
 
       <Card className="p-4 sm:p-5">
         {transactions.length === 0 ? (
-          <EmptyState title="Belum ada transaksi." body="Yuk mulai catat keuangan pertama kalian." action={<Button onClick={() => openAdd('expense')}>+ Tambah Transaksi</Button>} />
+          <EmptyState title="Belum ada transaksi." body={viewOnly ? undefined : 'Yuk mulai catat keuangan pertama kalian.'} action={viewOnly ? undefined : <Button onClick={() => openAdd('expense')}>+ Tambah Transaksi</Button>} />
         ) : filtered.length === 0 ? (
           <EmptyState icon={<Search className="size-8 text-ink-3" />} title="Tidak ada transaksi yang cocok" body="Coba kata kunci lain atau ubah filter periode." />
         ) : (
           <>
-            <TxTimeline txs={filtered} l={l} limit={limit} />
+            <TxTimeline txs={filtered} l={l} limit={limit} scope={scope} />
             {filtered.length > limit && (
               <div className="mt-4 text-center"><Button variant="secondary" onClick={() => setLimit(limit + 200)}>Tampilkan lebih banyak</Button></div>
             )}

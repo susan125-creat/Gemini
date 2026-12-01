@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '@/store/app';
+import { useWalletScope } from '@/hooks/useWallets';
+import { WalletSwitcher } from '@/components/wallet/WalletUI';
 import { categoryBreakdown, dailySpending, filterPeriod, live, timeSeries, totals, type Granularity } from '@/lib/analytics';
 import { addDays, fmt, monthPeriod, startOfDay } from '@/lib/dates';
 import { formatRp } from '@/lib/money';
@@ -13,12 +15,17 @@ const COUNT: Record<Granularity, number> = { week: 12, month: 12, year: 6 };
 const RANGE_LABEL: Record<Granularity, string> = { week: '12 minggu terakhir', month: '12 bulan terakhir', year: 'per tahun' };
 
 export function Stats() {
-  const transactions = useApp((s) => s.transactions);
+  const all = useApp((s) => s.transactions);
+  const { txs: transactions, scope, wallet } = useWalletScope();
   const categories = useApp((s) => s.categories);
   const [g, setG] = useState<Granularity>('month');
   const now = new Date();
 
-  const buckets = useMemo(() => timeSeries(transactions, g, COUNT[g], now), [transactions, g]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Saldo berjalan memperhitungkan transfer masuk/keluar wallet yang dipilih
+  const buckets = useMemo(() => timeSeries(all, g, COUNT[g], now, scope).map((b) => {
+    const t = totals(filterPeriod(live(transactions), { start: b.start, end: b.end }));
+    return { ...b, income: t.income, expense: t.expense, need: t.need, want: t.want, net: t.net };
+  }), [all, transactions, scope, g]); // eslint-disable-line react-hooks/exhaustive-deps
   const range = buckets.length ? { start: buckets[0].start, end: buckets[buckets.length - 1].end } : monthPeriod(now);
   const inRange = useMemo(() => filterPeriod(live(transactions), range), [transactions, range.start.getTime(), range.end.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
   const t = useMemo(() => totals(inRange), [inRange]);
@@ -32,7 +39,8 @@ export function Stats() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Statistik" sub="Semua grafik dihitung langsung dari transaksi kalian" />
+      <PageHeader title="Statistik" sub={`Semua grafik dihitung langsung dari transaksi ${wallet ? wallet.name : 'semua wallet'}`} />
+      <WalletSwitcher compact />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented className="w-full max-w-sm" ariaLabel="Rentang waktu" value={g} onChange={setG}
           options={[{ value: 'week', label: 'Mingguan' }, { value: 'month', label: 'Bulanan' }, { value: 'year', label: 'Tahunan' }]} />

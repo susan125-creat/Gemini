@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { markNotificationsRead, openAdd, resync, useApp } from '@/store/app';
 import { useMe } from '@/hooks/useRoom';
+import { useWalletScope } from '@/hooks/useWallets';
 import { relativeTime } from '@/lib/dates';
 import { Wordmark } from '@/components/ui/Logo';
 import { Avatar, AvatarPair } from '@/components/ui/Avatar';
@@ -97,6 +98,7 @@ function Sidebar() {
   const room = useApp((s) => s.room);
   const people = useApp((s) => s.people);
   const { person, device } = useMe();
+  const { viewOnly } = useWalletScope();
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-[264px] flex-col border-r border-line bg-paper px-4 py-6 lg:flex">
       <div className="px-2"><Wordmark /></div>
@@ -109,12 +111,14 @@ function Sidebar() {
           </div>
         </div>
       </div>
-      <button
-        onClick={() => openAdd('expense')}
-        className="mt-4 flex h-12 items-center justify-center gap-2 rounded-2xl bg-brand text-[15px] font-semibold text-on-brand transition hover:bg-brand-2 active:scale-[0.98] dark:bg-on-brand dark:text-brand"
-      >
-        <Plus className="size-5" /> Catat transaksi
-      </button>
+      {!viewOnly && (
+        <button
+          onClick={() => openAdd('expense')}
+          className="mt-4 flex h-12 items-center justify-center gap-2 rounded-2xl bg-brand text-[15px] font-semibold text-on-brand transition hover:bg-brand-2 active:scale-[0.98] dark:bg-on-brand dark:text-brand"
+        >
+          <Plus className="size-5" /> Catat transaksi
+        </button>
+      )}
       <nav className="mt-5 flex-1 space-y-0.5" aria-label="Navigasi utama">
         {NAV.map(({ to, label, icon: Icon, end }) => (
           <NavLink
@@ -189,7 +193,9 @@ function BottomNav() {
 
 function Fab() {
   const { pathname } = useLocation();
-  if (pathname === '/profil' || pathname === '/pengaturan') return null;
+  const { viewOnly } = useWalletScope();
+  // Di wallet VIEW ONLY tidak ada tombol tambah transaksi
+  if (pathname === '/profil' || pathname === '/pengaturan' || viewOnly) return null;
   return (
     <button
       onClick={() => openAdd('expense')}

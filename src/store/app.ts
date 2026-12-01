@@ -2,8 +2,9 @@ import { create } from 'zustand';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { isConfigured, supabase } from '@/lib/supabase';
 import type {
-  Activity, Budget, Category, Device, Person, Recurring, Room, Transaction, TxDraft,
+  Activity, Budget, Category, Device, Person, Recurring, Room, Transaction, TxDraft, Wallet, WalletAccess,
 } from '@/lib/types';
+import { roleOf, sortWallets } from '@/lib/wallets';
 import { detectDevice } from '@/lib/device';
 import { loadSnapshot, saveSnapshot, clearSnapshot } from '@/lib/cache';
 import { enqueue, readOutbox, writeOutbox, type OutboxOp } from '@/lib/outbox';
@@ -55,6 +56,10 @@ interface State {
   transactions: Transaction[];
   budgets: Budget[];
   recurring: Recurring[];
+  wallets: Wallet[];
+  walletAccess: WalletAccess[];
+  /** Wallet aktif di perangkat ini: id wallet, atau 'all' untuk semua wallet. */
+  activeWallet: string;
   activity: Activity[];
   activityDone: boolean;
   online: boolean;
@@ -80,6 +85,9 @@ const initial: State = {
   transactions: [],
   budgets: [],
   recurring: [],
+  wallets: [],
+  walletAccess: [],
+  activeWallet: 'all',
   activity: [],
   activityDone: false,
   online: typeof navigator === 'undefined' ? true : navigator.onLine,
@@ -99,6 +107,27 @@ const get = useApp.getState;
 
 const ROOM_KEY = 'dk:room';
 const NOTIF_KEY = 'dk:notifications';
+const WALLET_KEY = 'dk:wallet';
+
+function myPersonId(s: Pick<State, 'devices' | 'uid'>): string | null {
+  return s.devices.find((d) => d.device_id === s.uid && !d.revoked_at)?.person_id ?? null;
+}
+
+/** Wallet aktif tersimpan bila masih bisa dilihat; jika tidak, wallet pribadi sendiri. */
+function resolveActiveWallet(roomId: string, wallets: Wallet[], access: WalletAccess[], personId: string | null): string {
+  let stored: string | null = null;
+  try { stored = localStorage.getItem(`${WALLET_KEY}:${roomId}`); } catch { /* abaikan */ }
+  if (stored === 'all') return 'all';
+  if (stored && wallets.some((w) => w.id === stored) && roleOf(stored, access, personId)) return stored;
+  const mine = sortWallets(wallets.filter((w) => w.active && w.kind === 'personal' && w.owner_person_id === personId));
+  return mine[0]?.id ?? 'all';
+}
+
+export function setActiveWallet(id: string) {
+  const roomId = get().roomId;
+  set({ activeWallet: id });
+  try { if (roomId) localStorage.setItem(`${WALLET_KEY}:${roomId}`, id); } catch { /* abaikan */ }
+}
 
 // ---------------------------------------------------------------------------
 // Toast & notifikasi
@@ -180,6 +209,8 @@ export async function boot() {
         phase: 'ready', roomId: storedRoom, fromCache: true, room: snap.room, accessCode: snap.accessCode,
         people: snap.people, devices: snap.devices, categories: snap.categories, transactions: snap.transactions,
         budgets: snap.budgets, recurring: snap.recurring, activity: snap.activity, lastSync: snap.savedAt,
+        wallets: snap.wallets ?? [], walletAccess: snap.walletAccess ?? [],
+        activeWallet: snap.activeWallet ?? 'all',
       });
       restoreNotifications(storedRoom);
     }
@@ -272,7 +303,7 @@ async function fetchAll<T>(table: string, roomId: string, order: string, extra?:
 }
 
 export async function loadRoom(roomId: string) {
-  const [roomRes, secretRes, people, devices, categories, transactions, budgets, recurring, activityRes] = await Promise.all([
+  const [roomRes, secretRes, people, devices, categories, transactions, budgets, recurring, wallets, walletAccess, activityRes] = await Promise.all([
     supabase.from('rooms').select('*').eq('id', roomId).maybeSingle(),
     supabase.from('room_secrets').select('*').eq('room_id', roomId).maybeSingle(),
     fetchAll<Person>('people', roomId, 'created_at'),
@@ -281,6 +312,8 @@ export async function loadRoom(roomId: string) {
     fetchAll<Transaction>('transactions', roomId, 'occurred_at', (q) => q.is('deleted_at', null)),
     fetchAll<Budget>('budgets', roomId, 'created_at'),
     fetchAll<Recurring>('recurring', roomId, 'next_due'),
+    fetchAll<Wallet>('wallets', roomId, 'created_at'),
+    fetchAll<WalletAccess>('wallet_access', roomId, 'created_at'),
     supabase.from('activity_log').select('*').eq('room_id', roomId).order('id', { ascending: false }).limit(100),
   ]);
   if (roomRes.error) throw roomRes.error;
@@ -304,7 +337,9 @@ export async function loadRoom(roomId: string) {
   set({
     phase: 'ready', roomId, room: roomRes.data as Room, accessCode: secretRes.data?.access_code ?? null,
     people, devices, categories: categories.sort((a, b) => a.sort_order - b.sort_order), transactions: merged,
-    budgets, recurring, activity: (activityRes.data ?? []) as Activity[], activityDone: (activityRes.data?.length ?? 0) < 100,
+    budgets, recurring, wallets: sortWallets(wallets), walletAccess,
+    activeWallet: resolveActiveWallet(roomId, wallets, walletAccess, me?.person_id ?? null),
+    activity: (activityRes.data ?? []) as Activity[], activityDone: (activityRes.data?.length ?? 0) < 100,
     lastSync: new Date().toISOString(), fromCache: false,
   });
   scheduleSnapshot();
@@ -329,6 +364,7 @@ function scheduleSnapshot() {
     void saveSnapshot(s.roomId, {
       savedAt: new Date().toISOString(), room: s.room, accessCode: s.accessCode, people: s.people, devices: s.devices,
       categories: s.categories, transactions: s.transactions, budgets: s.budgets, recurring: s.recurring, activity: s.activity.slice(0, 100),
+      wallets: s.wallets, walletAccess: s.walletAccess, activeWallet: s.activeWallet,
     });
   }, 800);
 }
@@ -419,6 +455,13 @@ function subscribe(roomId: string) {
       case 'room_secrets':
         if (row?.room_id === roomId) set({ accessCode: row.access_code });
         break;
+      case 'wallets':
+        if (row?.id) set({ wallets: sortWallets(upsertList(s.wallets, row as Wallet)) });
+        break;
+      case 'wallet_access':
+        // Hak lihat berubah → transaksi yang terlihat ikut berubah: muat ulang dari server.
+        reloadSoon(roomId);
+        break;
       case 'activity_log': {
         const a = row as Activity;
         if (s.activity.some((x) => x.id === a.id)) return;
@@ -431,7 +474,7 @@ function subscribe(roomId: string) {
   };
 
   let ch = supabase.channel(`room:${roomId}`);
-  for (const table of ['transactions', 'budgets', 'recurring', 'categories', 'people', 'devices', 'activity_log', 'room_secrets']) {
+  for (const table of ['transactions', 'budgets', 'recurring', 'categories', 'people', 'devices', 'activity_log', 'room_secrets', 'wallets', 'wallet_access']) {
     ch = ch.on('postgres_changes' as never, { event: '*', schema: 'public', table, filter } as never, handle(table) as never);
   }
   ch = ch.on('postgres_changes' as never, { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${roomId}` } as never, handle('rooms') as never);
@@ -449,9 +492,21 @@ function subscribe(roomId: string) {
   });
 }
 
+let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+function reloadSoon(roomId: string) {
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(() => {
+    if (get().roomId === roomId && navigator.onLine) void loadRoom(roomId).catch(() => undefined);
+  }, 600);
+}
+
 function lookups() {
   const s = get();
-  return { categories: new Map(s.categories.map((c) => [c.id, c])), people: new Map(s.people.map((p) => [p.id, p])) };
+  return {
+    categories: new Map(s.categories.map((c) => [c.id, c])),
+    people: new Map(s.people.map((p) => [p.id, p])),
+    wallets: new Map(s.wallets.map((w) => [w.id, w])),
+  };
 }
 
 function notifyFromActivity(a: Activity) {
@@ -478,6 +533,7 @@ function checkBudgetAlerts(initialLoad = false) {
     const usage = budgetUsage(s.budgets, s.transactions, s.categories, monthPeriod(now));
     const key = `dk:budget-alerts:${s.roomId}:${monthKey(now)}`;
     const seen: Record<string, number> = JSON.parse(localStorage.getItem(key) ?? '{}');
+    const walletName = new Map(s.wallets.map((w) => [w.id, w.name]));
     let changed = false;
     for (const u of usage) {
       const level = u.pct >= 100 ? 100 : u.pct >= 80 ? 80 : 0;
@@ -486,8 +542,9 @@ function checkBudgetAlerts(initialLoad = false) {
         seen[u.budget.id] = level;
         changed = true;
         const quiet = { tag: `budget-${u.budget.id}`, toast: !initialLoad, browser: !initialLoad };
-        if (level >= 100) notify('🚨', `Budget ${u.label} sudah terlampaui ${formatRp(-u.remaining)} (${formatPct(u.pct)}).`, quiet);
-        else notify('⚠️', `Budget ${u.label} sudah mencapai ${formatPct(u.pct)}.`, quiet);
+        const label = `${u.label}${walletName.get(u.budget.wallet_id) ? ` (${walletName.get(u.budget.wallet_id)})` : ''}`;
+        if (level >= 100) notify('🚨', `Budget ${label} sudah terlampaui ${formatRp(-u.remaining)} (${formatPct(u.pct)}).`, quiet);
+        else notify('⚠️', `Budget ${label} sudah mencapai ${formatPct(u.pct)}.`, quiet);
       } else if (level < prev) {
         seen[u.budget.id] = level; // transaksi dihapus/budget dinaikkan → reset
         changed = true;
@@ -716,9 +773,15 @@ export async function addTransaction(draft: TxDraft, receipt?: File | null): Pro
     else receipt_path = await uploadImage(receipt, 'receipts');
   }
   const now = new Date().toISOString();
+  const id = uuid();
+  const isTransfer = draft.type === 'transfer';
   const tx: Transaction = {
     ...draft, receipt_path,
-    id: uuid(), room_id: s.roomId, person_id: me.person_id, created_by: s.uid, updated_by: null,
+    destination_wallet_id: isTransfer ? draft.destination_wallet_id : null,
+    source_wallet_id: isTransfer ? draft.wallet_id : null,
+    transfer_id: isTransfer ? id : null,
+    from_person_id: null, to_person_id: null,
+    id, room_id: s.roomId, person_id: me.person_id, created_by: s.uid, updated_by: null,
     created_at: now, updated_at: now, deleted_at: null, deleted_by: null, version: 1,
     recurring_id: null, recurring_due: null, _pending: true,
   };
@@ -750,7 +813,10 @@ export async function updateTransaction(id: string, patch: Partial<TxDraft>, rec
   const s = get();
   const prev = s.transactions.find((t) => t.id === id);
   if (!prev) return;
-  const next: Partial<TxDraft> = { ...patch };
+  const next: Partial<Transaction> = { ...patch };
+  // Transfer: wallet sumber selalu sama dengan wallet_id
+  if (prev.type === 'transfer' && next.wallet_id) next.source_wallet_id = next.wallet_id;
+  if (prev.type !== 'transfer') delete next.destination_wallet_id;
   if (receipt && navigator.onLine) next.receipt_path = await uploadImage(receipt, 'receipts');
   set({ transactions: s.transactions.map((t) => (t.id === id ? { ...t, ...next } : t)).sort(byOccurred) });
   const op: OutboxOp = { opId: uuid(), roomId: s.roomId!, kind: 'tx.update', txId: id, patch: next, at: new Date().toISOString() };
@@ -796,14 +862,14 @@ export async function deleteTransaction(id: string) {
 // Aksi: budget, tagihan rutin, kategori
 // ---------------------------------------------------------------------------
 
-export async function saveBudget(categoryId: string | null, amount: number, id?: string) {
+export async function saveBudget(walletId: string, categoryId: string | null, amount: number, id?: string) {
   const roomId = get().roomId!;
   if (id) {
-    const { data, error } = await supabase.from('budgets').update({ amount, category_id: categoryId }).eq('id', id).select().single();
+    const { data, error } = await supabase.from('budgets').update({ amount, category_id: categoryId, wallet_id: walletId }).eq('id', id).select().single();
     if (error) throw error;
     set((s) => ({ budgets: upsertList(s.budgets, data as Budget) }));
   } else {
-    const { data, error } = await supabase.from('budgets').insert({ room_id: roomId, category_id: categoryId, amount }).select().single();
+    const { data, error } = await supabase.from('budgets').insert({ room_id: roomId, wallet_id: walletId, category_id: categoryId, amount }).select().single();
     if (error) throw error;
     set((s) => ({ budgets: upsertList(s.budgets, data as Budget) }));
   }
@@ -840,6 +906,48 @@ export async function payRecurring(id: string) {
   await loadRoom(get().roomId!);
 }
 
+// ---------------------------------------------------------------------------
+// Aksi: wallet
+// ---------------------------------------------------------------------------
+
+export type WalletInput = Pick<Wallet, 'name' | 'icon' | 'color' | 'description' | 'active'> &
+  Partial<Pick<Wallet, 'kind' | 'owner_person_id'>> & { id?: string };
+
+export async function saveWallet(w: WalletInput): Promise<Wallet> {
+  const s = get();
+  const roomId = s.roomId!;
+  const base = { name: w.name.trim(), icon: w.icon, color: w.color, description: w.description?.trim() || null, active: w.active };
+  const q = w.id
+    ? supabase.from('wallets').update(base).eq('id', w.id).select().single()
+    : supabase.from('wallets').insert({
+        ...base, room_id: roomId, kind: w.kind ?? 'personal',
+        owner_person_id: (w.kind ?? 'personal') === 'personal' ? w.owner_person_id ?? myPersonId(s) : null,
+        sort_order: s.wallets.length,
+      }).select().single();
+  const { data, error } = await q;
+  if (error) throw error;
+  set((st) => ({ wallets: sortWallets(upsertList(st.wallets, data as Wallet)) }));
+  if (!w.id) {
+    // Akses dibuat oleh trigger di server
+    const { data: acc } = await supabase.from('wallet_access').select('*').eq('wallet_id', (data as Wallet).id);
+    if (acc) set((st) => ({ walletAccess: [...st.walletAccess.filter((a) => a.wallet_id !== (data as Wallet).id), ...(acc as WalletAccess[])] }));
+  }
+  scheduleSnapshot();
+  return data as Wallet;
+}
+
+/** Pemilik wallet pribadi mengatur apakah orang lain boleh melihat (VIEW ONLY) wallet tersebut. */
+export async function setWalletViewer(walletId: string, personId: string, visible: boolean) {
+  const { error } = await supabase.rpc('set_wallet_viewer', { p_wallet: walletId, p_person: personId, p_visible: visible });
+  if (error) throw error;
+  set((s) => ({
+    walletAccess: visible
+      ? [...s.walletAccess.filter((a) => !(a.wallet_id === walletId && a.person_id === personId)),
+         { wallet_id: walletId, person_id: personId, room_id: s.roomId!, role: 'viewer', created_at: new Date().toISOString() }]
+      : s.walletAccess.filter((a) => !(a.wallet_id === walletId && a.person_id === personId && a.role === 'viewer')),
+  }));
+}
+
 export async function saveCategory(c: Partial<Category> & { id?: string }) {
   const roomId = get().roomId!;
   const { id, ...fields } = c;
@@ -874,17 +982,18 @@ export async function fetchEntityHistory(entityId: string): Promise<Activity[]> 
 /** Kumpulkan seluruh data ruang langsung dari server (termasuk transaksi yang dihapus). */
 export async function collectBackup() {
   const roomId = get().roomId!;
-  const [people, categories, transactions, budgets, recurring] = await Promise.all([
+  const [people, categories, transactions, budgets, recurring, wallets] = await Promise.all([
     fetchAll<Person>('people', roomId, 'created_at'),
     fetchAll<Category>('categories', roomId, 'sort_order'),
     fetchAll<Transaction>('transactions', roomId, 'occurred_at'),
     fetchAll<Budget>('budgets', roomId, 'created_at'),
     fetchAll<Recurring>('recurring', roomId, 'next_due'),
+    fetchAll<Wallet>('wallets', roomId, 'created_at'),
   ]);
   return {
-    app: 'duitkita', version: 1, exported_at: new Date().toISOString(),
+    app: 'duitkita', version: 2, exported_at: new Date().toISOString(),
     room: { name: get().room?.name, timezone: get().room?.timezone },
-    people, categories, transactions, budgets, recurring,
+    people, wallets, categories, transactions, budgets, recurring,
   };
 }
 

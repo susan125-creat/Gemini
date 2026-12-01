@@ -1,9 +1,10 @@
 import { useEffect, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, ChevronRight, Copy, Droplets, Share2, Target } from 'lucide-react';
-import { openAdd, payRecurring, toast, useApp } from '@/store/app';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, ChevronRight, Copy, Droplets, Lock, Share2, Target } from 'lucide-react';
+import { openAdd, payRecurring, setActiveWallet, toast, useApp } from '@/store/app';
 import { useLookups, useMe } from '@/hooks/useRoom';
-import { balance, bocorHalus, budgetUsage, personBalances, summarize } from '@/lib/analytics';
+import { useWalletBalances, useWallets, useWalletScope } from '@/hooks/useWallets';
+import { balance, bocorHalus, budgetUsage, summarize } from '@/lib/analytics';
 import { addDays, fmt, monthPeriod, toDateInput } from '@/lib/dates';
 import { formatRp } from '@/lib/money';
 import { errorMessage } from '@/lib/errors';
@@ -13,18 +14,20 @@ import { SplitBar } from '@/components/charts/Charts';
 import { Meter } from '@/components/ui/Progress';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Avatar } from '@/components/ui/Avatar';
 import { TxTimeline } from '@/components/tx/TxList';
+import { ViewOnlyBadge, WalletIcon, WalletSwitcher } from '@/components/wallet/WalletUI';
 import { copyCode, shareCode } from './Onboarding';
 
 export function Dashboard() {
-  const transactions = useApp((s) => s.transactions);
+  const allTransactions = useApp((s) => s.transactions);
   const categories = useApp((s) => s.categories);
-  const budgets = useApp((s) => s.budgets);
+  const allBudgets = useApp((s) => s.budgets);
   const people = useApp((s) => s.people);
   const room = useApp((s) => s.room);
   const { person } = useMe();
   const l = useLookups();
+  const { txs: transactions, scope, wallet, viewOnly } = useWalletScope();
+  const budgets = useMemo(() => allBudgets.filter((b) => scope.has(b.wallet_id)), [allBudgets, scope]);
   const [params, setParams] = useSearchParams();
 
   // Pintasan PWA: /?tambah=expense
@@ -38,11 +41,10 @@ export function Dashboard() {
 
   const now = new Date();
   const period = monthPeriod(now);
-  const total = useMemo(() => balance(transactions), [transactions]);
+  const total = useMemo(() => balance(allTransactions, undefined, scope), [allTransactions, scope]);
   const month = useMemo(() => summarize(transactions, categories, period), [transactions, categories, period.start.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
   const usage = useMemo(() => budgetUsage(budgets, transactions, categories, period), [budgets, transactions, categories, period.start.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
   const leak = useMemo(() => bocorHalus(transactions, categories, period, room?.leak_threshold ?? 50000), [transactions, categories, room?.leak_threshold, period.start.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const perPerson = useMemo(() => personBalances(transactions, people), [transactions, people]);
   const empty = transactions.length === 0;
   const hour = now.getHours();
   const greet = hour < 11 ? 'Selamat pagi' : hour < 15 ? 'Selamat siang' : hour < 19 ? 'Selamat sore' : 'Selamat malam';
@@ -58,15 +60,23 @@ export function Dashboard() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
-          <BalanceCard total={total} income={month.income} expense={month.expense} />
-          <QuickActions />
+          <WalletSwitcher />
+          <BalanceCard total={total} income={month.income} expense={month.expense} title={wallet ? `Saldo ${wallet.name}` : 'Total semua wallet'} viewOnly={viewOnly} />
+          {viewOnly ? (
+            <p className="flex items-center gap-2.5 rounded-[22px] border border-line bg-surface px-4 py-3.5 text-[13.5px] text-ink-2">
+              <Lock className="size-4 shrink-0" />
+              Kamu hanya bisa melihat wallet ini. Saldo, transaksi, grafik, dan laporannya tetap bisa dibuka.
+            </p>
+          ) : (
+            <QuickActions />
+          )}
           {people.length < 2 && <InviteCard />}
           {empty ? (
             <Card>
               <EmptyState
-                title="Belum ada transaksi."
-                body="Yuk mulai catat keuangan pertama kalian."
-                action={<Button onClick={() => openAdd('expense')}>+ Tambah Transaksi</Button>}
+                title={wallet ? `Belum ada transaksi di ${wallet.name}.` : 'Belum ada transaksi.'}
+                body={viewOnly ? undefined : 'Yuk mulai catat keuangan pertama kalian.'}
+                action={viewOnly ? undefined : <Button onClick={() => openAdd('expense')}>+ Tambah Transaksi</Button>}
               />
             </Card>
           ) : (
@@ -78,7 +88,7 @@ export function Dashboard() {
                   title="Transaksi terbaru"
                   action={<Link to="/transaksi" className="inline-flex items-center gap-0.5 text-[13.5px] font-semibold text-ink-2 hover:text-ink">Lihat semua <ChevronRight className="size-4" /></Link>}
                 />
-                <div className="mt-3"><TxTimeline txs={transactions} l={l} limit={8} /></div>
+                <div className="mt-3"><TxTimeline txs={transactions} l={l} limit={8} scope={scope} /></div>
                 <Link to="/hari-ini" className="mt-3 flex items-center justify-between rounded-2xl bg-surface-2 px-4 py-3 text-[14px] font-semibold transition hover:bg-surface-3">
                   <span>Ringkasan hari ini</span>
                   <ChevronRight className="size-4 text-ink-3" />
@@ -88,8 +98,10 @@ export function Dashboard() {
           )}
         </div>
 
+        <div className="space-y-5">
+          <WalletSummary />
         {!empty && (
-          <div className="space-y-5">
+          <>
             <Card className="p-5">
               <SectionHeader title="Kebutuhan vs keinginan" sub={`Pengeluaran ${fmt(now, 'MMMM')}`} />
               <div className="mt-4">
@@ -101,31 +113,67 @@ export function Dashboard() {
             </Card>
             <BudgetGlance usage={usage} />
             {leak.groups.length > 0 && <LeakCard leak={leak} />}
-            {people.length > 1 && (
-              <Card className="p-5">
-                <SectionHeader title="Saldo per orang" sub="Transfer internal memindahkan saldo antar kalian" />
-                <ul className="mt-4 space-y-3">
-                  {perPerson.map((p) => (
-                    <li key={p.person.id} className="flex items-center gap-3">
-                      <Avatar person={p.person} size={34} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[14.5px] font-semibold">{p.person.name}</span>
-                        <span className="block text-[12px] text-ink-3">Masuk {formatRp(p.income + p.transferIn)}, keluar {formatRp(p.expense + p.transferOut)}</span>
-                      </span>
-                      <span className={`tnum text-[15px] font-bold ${p.balance < 0 ? 'text-neg' : ''}`}>{formatRp(p.balance)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Card>
-            )}
-          </div>
+          </>
         )}
+        </div>
       </div>
     </div>
   );
 }
 
-function BalanceCard({ total, income, expense }: { total: number; income: number; expense: number }) {
+/**
+ * Semua wallet: dipisah per pemilik (saya / pasangan / bersama). Total aset hanya
+ * informasi tambahan — bukan satu saldo yang bebas dipakai.
+ */
+function WalletSummary() {
+  const { groups } = useWallets();
+  const balances = useWalletBalances();
+  const active = useApp((s) => s.activeWallet);
+  const { role } = useWallets();
+  if (!groups.length) return null;
+  const sum = (ids: string[]) => ids.reduce((s, id) => s + (balances.get(id)?.balance ?? 0), 0);
+  const all = groups.flatMap((g) => g.wallets);
+  const totalLabel: Record<string, string> = { mine: 'Total uang saya', partner: 'Total uang pasangan', shared: 'Total tabungan bersama' };
+  return (
+    <Card className="p-5">
+      <SectionHeader title="Semua wallet" sub="Uang pribadi tetap pribadi, uang bersama di wallet bersama" />
+      <dl className="mt-4 space-y-2.5">
+        {groups.map((g) => (
+          <div key={g.key} className="flex items-baseline justify-between gap-3">
+            <dt className="text-[13.5px] text-ink-2">{g.key === 'partner' && g.label !== 'Wallet pasangan' ? `Total ${g.label.replace(/^Wallet /, 'uang ')}` : totalLabel[g.key]}</dt>
+            <dd className="tnum text-[15px] font-bold">{formatRp(sum(g.wallets.map((w) => w.id)))}</dd>
+          </div>
+        ))}
+      </dl>
+      <ul className="-mx-2 mt-4 border-t border-line pt-2">
+        {all.map((w) => {
+          const b = balances.get(w.id)?.balance ?? 0;
+          return (
+            <li key={w.id}>
+              <button onClick={() => setActiveWallet(w.id)} aria-pressed={active === w.id}
+                className={`flex w-full items-center gap-3 rounded-2xl px-2 py-2 text-left transition hover:bg-surface-2 ${active === w.id ? 'bg-surface-2' : ''}`}>
+                <WalletIcon wallet={w} size={34} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-[14.5px] font-semibold">{w.name}</span>
+                    {role(w.id) === 'viewer' && <ViewOnlyBadge />}
+                  </span>
+                </span>
+                <span className={`tnum text-[14.5px] font-bold ${b < 0 ? 'text-neg' : ''}`}>{formatRp(b)}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-line pt-3">
+        <span className="text-[13px] text-ink-3">Total aset seluruh wallet</span>
+        <span className="tnum text-[14px] font-semibold text-ink-2">{formatRp(sum(all.map((w) => w.id)))}</span>
+      </div>
+    </Card>
+  );
+}
+
+function BalanceCard({ total, income, expense, title, viewOnly }: { total: number; income: number; expense: number; title: string; viewOnly?: boolean }) {
   const now = new Date();
   return (
     <section aria-label="Saldo" className="relative overflow-hidden rounded-[28px] bg-brand p-6 text-on-brand sm:p-7">
@@ -133,7 +181,10 @@ function BalanceCard({ total, income, expense }: { total: number; income: number
         <circle cx="20" cy="20" r="18" fill="currentColor" />
         <circle cx="38" cy="20" r="16.5" fill="none" stroke="currentColor" strokeWidth="2" />
       </svg>
-      <p className="relative text-[14px] font-medium text-on-brand-2">Saldo saat ini</p>
+      <p className="relative flex items-center gap-2 text-[14px] font-medium text-on-brand-2">
+        <span className="truncate">{title}</span>
+        {viewOnly && <ViewOnlyBadge onBrand />}
+      </p>
       <p className="relative mt-1.5 text-[44px] leading-none sm:text-[56px]">
         <BigMoney value={total} />
       </p>

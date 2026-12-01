@@ -179,8 +179,8 @@ export function BarChart({
       <div ref={ref} className="relative" onPointerLeave={() => setActive(null)}>
         {width > 0 && (
           <svg width={width} height={height} role="img" aria-label={ariaLabel} className="block overflow-visible">
-            {ticks.map((t) => (
-              <g key={t}>
+            {ticks.map((t, i) => (
+              <g key={`${i}-${t}`}>
                 <line x1={m.left} x2={width - m.right} y1={y(t)} y2={y(t)} stroke="var(--grid)" strokeWidth={1} />
                 <text x={m.left - 8} y={y(t)} dy="0.32em" textAnchor="end" className="fill-[var(--ink-3)] text-[10.5px] tnum">{formatCompact(t)}</text>
               </g>
@@ -289,8 +289,8 @@ export function LineChart({
           }}
           onBlur={() => setActive(null)}
         >
-          {ticks.map((t) => (
-            <g key={t}>
+          {ticks.map((t, i) => (
+            <g key={`${i}-${t}`}>
               <line x1={m.left} x2={width - m.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'var(--line-2)' : 'var(--grid)'} strokeWidth={1} />
               <text x={m.left - 8} y={y(t)} dy="0.32em" textAnchor="end" className="fill-[var(--ink-3)] text-[10.5px] tnum">{formatCompact(t)}</text>
             </g>

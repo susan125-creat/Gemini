@@ -16,12 +16,14 @@ export function useMe() {
 export function useLookups() {
   const categories = useApp((s) => s.categories);
   const people = useApp((s) => s.people);
+  const wallets = useApp((s) => s.wallets);
   return useMemo(
     () => ({
       categories: new Map(categories.map((c) => [c.id, c])),
       people: new Map(people.map((p) => [p.id, p])),
+      wallets: new Map(wallets.map((w) => [w.id, w])),
     }),
-    [categories, people],
+    [categories, people, wallets],
   );
 }
 

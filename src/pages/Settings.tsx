@@ -24,6 +24,13 @@ import { Field, TextInput } from '@/components/ui/Field';
 import { AmountInput } from '@/components/ui/AmountInput';
 import { confirmDialog } from '@/components/ui/Confirm';
 import { CategoryEditor } from '@/components/tx/CategoryEditor';
+import type { Wallet } from '@/lib/types';
+import { useWalletBalances, useWallets } from '@/hooks/useWallets';
+import { ROLE_LABEL } from '@/lib/wallets';
+import { setWalletViewer } from '@/store/app';
+import { Toggle } from '@/components/ui/Toggle';
+import { ViewOnlyBadge, WalletIcon } from '@/components/wallet/WalletUI';
+import { WalletForm } from '@/components/wallet/WalletForm';
 import { DeviceIcon, DeviceNameSheet } from './Profile';
 import { copyCode, shareCode } from './Onboarding';
 import { ExportSheet } from './Reports';
@@ -42,6 +49,7 @@ export function Settings() {
   return (
     <div className="space-y-5">
       <PageHeader title="Pengaturan" />
+      <WalletsSection />
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="space-y-5">
           <RoomSection />
@@ -62,6 +70,88 @@ export function Settings() {
 }
 
 // ---------------------------------------------------------------------------
+
+function WalletsSection() {
+  const { visible, role } = useWallets();
+  const balances = useWalletBalances();
+  const people = useApp((s) => s.people);
+  const access = useApp((s) => s.walletAccess);
+  const { person: me } = useMe();
+  const [form, setForm] = useState<{ wallet: Wallet | null } | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (window.location.hash === '#wallet') setTimeout(() => document.getElementById('wallet')?.scrollIntoView({ behavior: 'smooth' }), 200);
+  }, []);
+
+  const ownerLabel = (w: Wallet) => (w.kind === 'shared' ? 'Bersama' : `Milik ${people.find((p) => p.id === w.owner_person_id)?.name ?? '—'}`);
+  const others = people.filter((p) => p.id !== me?.id);
+
+  const toggleViewer = async (w: Wallet, personId: string, visibleTo: boolean) => {
+    const key = `${w.id}:${personId}`;
+    setBusyKey(key);
+    try {
+      await setWalletViewer(w.id, personId, visibleTo);
+      toast(visibleTo ? 'Wallet bisa dilihat (VIEW ONLY)' : 'Wallet disembunyikan', 'success');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  return (
+    <Card className="scroll-mt-20 p-5 sm:p-6">
+      <div id="wallet" className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-[17px] font-bold tracking-tight">Wallet</h2>
+          <p className="mt-0.5 text-[13.5px] text-ink-2">Setiap uang ada di wallet. Hak akses diatur per wallet dan dicek langsung di database.</p>
+        </div>
+        <Button size="sm" onClick={() => setForm({ wallet: null })} icon={<Plus className="size-4" />}>Tambah Wallet</Button>
+      </div>
+      <ul className="mt-4 grid gap-3 md:grid-cols-2">
+        {visible.map((w) => {
+          const r = role(w.id);
+          const canEdit = r === 'owner' || r === 'shared';
+          return (
+            <li key={w.id} className={clsx('rounded-2xl border border-line p-4', !w.active && 'opacity-60')}>
+              <div className="flex items-center gap-3">
+                <WalletIcon wallet={w} size={42} />
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-1.5">
+                    <span className="truncate text-[15px] font-bold">{w.name}</span>
+                    {r === 'viewer' && <ViewOnlyBadge />}
+                  </p>
+                  <p className="text-[12.5px] text-ink-2">
+                    {ownerLabel(w)} · {r ? ROLE_LABEL[r] : '—'}{!w.active ? ' · Nonaktif' : ''}
+                  </p>
+                </div>
+                <span className="tnum text-[14.5px] font-bold">{formatRp(balances.get(w.id)?.balance ?? 0)}</span>
+                {canEdit && <IconButton label={`Ubah ${w.name}`} className="size-9" onClick={() => setForm({ wallet: w })}><Pencil className="size-4" /></IconButton>}
+              </div>
+              {w.description && <p className="mt-2 text-[13px] text-ink-3">{w.description}</p>}
+              {r === 'owner' && w.kind === 'personal' && others.length > 0 && (
+                <div className="mt-3 space-y-2 border-t border-line pt-3">
+                  {others.map((p) => {
+                    const sees = access.some((a) => a.wallet_id === w.id && a.person_id === p.id);
+                    return (
+                      <div key={p.id} className={clsx(busyKey === `${w.id}:${p.id}` && 'pointer-events-none opacity-60')}>
+                        <Toggle checked={sees} onChange={(v) => toggleViewer(w, p.id, v)}
+                          label={`${p.name} boleh melihat`}
+                          hint={sees ? 'VIEW ONLY: bisa melihat saldo & transaksi, tidak bisa mengubah.' : 'Wallet ini disembunyikan dari pasangan.'} />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <WalletForm open={form !== null} onClose={() => setForm(null)} wallet={form?.wallet ?? null} />
+    </Card>
+  );
+}
 
 function RoomSection() {
   const room = useApp((s) => s.room);

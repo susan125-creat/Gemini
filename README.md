@@ -34,12 +34,13 @@ Storage, Anonymous Auth, Row Level Security) · PWA (Workbox).
 |---|---|
 | Akses | Buat Ruang / Gabung Ruang dengan kode `DK-XXXX-XXXX-XXXX`, tanpa akun. Perangkat diingat otomatis (sesi perangkat persisten). Link undangan `/?gabung=KODE` untuk WhatsApp. |
 | Identitas | Device ID (Supabase anonymous user), Finance Room ID (UUID acak), orang/pengguna di dalam ruang (satu orang bisa punya beberapa perangkat). |
-| Transaksi | Pendapatan, pengeluaran, **transfer internal** (tidak double count). Kategori + subkategori bawaan & custom, Kebutuhan/Keinginan (wajib untuk pengeluaran, otomatis disarankan), alasan, tanggal & jam, metode pembayaran, catatan, foto struk. |
+| Wallet | **Multi-wallet**: uang pribadi, uang pasangan, dan tabungan bersama terpisah; jumlah wallet tidak dibatasi (+ Tambah Wallet). Permission per wallet: **owner** (penuh), **shared** (wallet bersama; ubah/hapus hanya transaksi sendiri), **viewer** (VIEW ONLY). Semua dicek di database (RLS + trigger), bukan hanya disembunyikan di UI. Wallet switcher, ringkasan semua wallet, laporan/statistik/budget per wallet. |
+| Transaksi | Pendapatan (masuk ke wallet), pengeluaran (ambil dari wallet), **transfer antar-wallet** dengan satu `transfer_id` (sumber −, tujuan +; tidak pernah dihitung sebagai pendapatan/pengeluaran). Kategori + subkategori bawaan & custom, Kebutuhan/Keinginan (wajib untuk pengeluaran, otomatis disarankan), alasan, tanggal & jam, metode pembayaran, catatan, foto struk. |
 | Dashboard | Saldo saat ini, pendapatan/pengeluaran/sisa bulan ini, kebutuhan vs keinginan, quick action (+ Pendapatan, − Pengeluaran, Transfer, Budget), tagihan mendatang, budget, Bocor Halus, saldo per orang. |
 | Hari ini | Pendapatan & pengeluaran per hari, total, saldo setelah setiap transaksi, navigasi tanggal. |
 | Riwayat | Timeline per hari, pencarian (`Gojek`, `Jajan`, `Rp50.000`, `Alya`), filter jenis, orang, dan periode (hari/minggu/bulan/tahun/custom). |
 | Detail & audit | Semua kolom transaksi, pencatat & perangkatnya, foto struk, **riwayat perubahan** (nilai lama → baru). Hapus = soft delete; tidak ada histori yang hilang. |
-| Budget | Budget bulanan per kategori/subkategori/total, indikator visual, peringatan 80% dan 100%. |
+| Budget | Budget bulanan **per wallet** per kategori/subkategori/total, indikator visual, peringatan 80% dan 100%. |
 | Tagihan rutin | Mingguan/bulanan/tahunan, aktif/nonaktif, pengingat H-1, tombol "Catat dibayar", atau dicatat otomatis (idempoten). |
 | Laporan | Ringkasan bulanan, kategori & pengeluaran terbesar, jumlah transaksi, **insight dari data nyata**, perbandingan dengan bulan lalu, Bocor Halus. |
 | Statistik | Cash flow, perkembangan saldo, kebutuhan vs keinginan, per kategori, pengeluaran harian — mingguan/bulanan/tahunan, masing-masing dengan tampilan tabel. |

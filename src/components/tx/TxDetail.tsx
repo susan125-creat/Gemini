@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Pencil, Trash2, CloudOff } from 'lucide-react';
+import { Pencil, Trash2, CloudOff, Lock } from 'lucide-react';
 import type { Activity } from '@/lib/types';
 import { NECESSITY_LABEL, TX_TYPE_LABEL, paymentLabel } from '@/lib/constants';
 import { fmt, fmtDateTime, fmtLongDate } from '@/lib/dates';
 import { errorMessage } from '@/lib/errors';
 import { closeSheet, deleteTransaction, fetchEntityHistory, openEdit, signedImageUrl, toast, useApp } from '@/store/app';
-import { useLookups } from '@/hooks/useRoom';
+import { useLookups, useMe } from '@/hooks/useRoom';
+import { useWalletScope } from '@/hooks/useWallets';
+import { canModifyTx } from '@/lib/wallets';
 import { changeLines, describeActivity } from '@/lib/activityText';
 import { Sheet } from '@/components/ui/Sheet';
 import { Button } from '@/components/ui/Button';
 import { BigMoney } from '@/components/ui/Money';
 import { confirmDialog } from '@/components/ui/Confirm';
-import { CategoryTile, txIcon, txTitle } from './TxList';
+import { CategoryTile, txIcon, txTitle, walletName } from './TxList';
 import { formatRp } from '@/lib/money';
 
 export function TxDetailSheet() {
@@ -38,7 +40,11 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 function Detail({ id }: { id: string }) {
   const t = useApp((s) => s.transactions.find((x) => x.id === id))!;
   const devices = useApp((s) => s.devices);
+  const access = useApp((s) => s.walletAccess);
+  const { person: me } = useMe();
+  const { scope } = useWalletScope();
   const l = useLookups();
+  const editable = canModifyTx(t, access, me?.id);
   const [history, setHistory] = useState<Activity[] | null>(null);
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,7 +94,7 @@ function Detail({ id }: { id: string }) {
       <div className="flex items-center gap-3">
         <CategoryTile icon={icon} color={color} transfer={t.type === 'transfer'} size={48} />
         <div className="min-w-0">
-          <p className="truncate text-[16px] font-bold">{txTitle(t, l)}</p>
+          <p className="truncate text-[16px] font-bold">{txTitle(t, l, scope)}</p>
           <p className="text-[13px] text-ink-2">{TX_TYPE_LABEL[t.type]}</p>
         </div>
       </div>
@@ -105,8 +111,10 @@ function Detail({ id }: { id: string }) {
         {t.type !== 'transfer' && <Row label="Kategori">{cat ? `${cat.icon ?? ''} ${cat.name}` : '—'}</Row>}
         {t.type === 'expense' && <Row label="Subkategori">{sub?.name ?? '—'}</Row>}
         {t.type === 'expense' && <Row label="Klasifikasi">{t.necessity ? NECESSITY_LABEL[t.necessity] : '—'}</Row>}
-        {t.type === 'transfer' && <Row label="Dari">{l.people.get(t.from_person_id ?? '')?.name ?? '—'}</Row>}
-        {t.type === 'transfer' && <Row label="Ke">{l.people.get(t.to_person_id ?? '')?.name ?? '—'}</Row>}
+        {t.type !== 'transfer' && <Row label={t.type === 'income' ? 'Masuk ke wallet' : 'Dari wallet'}>{l.wallets.get(t.wallet_id)?.icon} {walletName(t.wallet_id, l)}</Row>}
+        {t.type === 'transfer' && <Row label="Dari">{l.wallets.get(t.source_wallet_id ?? t.wallet_id)?.icon} {walletName(t.source_wallet_id ?? t.wallet_id, l)}</Row>}
+        {t.type === 'transfer' && <Row label="Ke">{l.wallets.get(t.destination_wallet_id ?? '')?.icon} {walletName(t.destination_wallet_id, l)}</Row>}
+        {t.type === 'transfer' && t.transfer_id && <Row label="ID transfer"><span className="font-mono text-[12px] font-medium text-ink-2">{t.transfer_id.slice(0, 8).toUpperCase()}</span></Row>}
         {t.type === 'expense' && <Row label="Alasan">{t.reason ?? '—'}</Row>}
         <Row label="Tanggal">{fmtLongDate(t.occurred_at)}</Row>
         <Row label="Jam">{fmt(t.occurred_at, 'HH.mm')}</Row>
@@ -155,10 +163,19 @@ function Detail({ id }: { id: string }) {
         )}
       </div>
 
-      <div className="sticky bottom-0 -mx-5 mt-6 flex gap-2 border-t border-line bg-surface px-5 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-3 sm:-mx-6 sm:px-6">
-        <Button variant="danger" onClick={remove} loading={busy} icon={<Trash2 className="size-4" />}>Hapus</Button>
-        <Button className="flex-1" onClick={() => openEdit(t.id)} icon={<Pencil className="size-4" />}>Ubah transaksi</Button>
-      </div>
+      {editable ? (
+        <div className="sticky bottom-0 -mx-5 mt-6 flex gap-2 border-t border-line bg-surface px-5 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-3 sm:-mx-6 sm:px-6">
+          <Button variant="danger" onClick={remove} loading={busy} icon={<Trash2 className="size-4" />}>Hapus</Button>
+          <Button className="flex-1" onClick={() => openEdit(t.id)} icon={<Pencil className="size-4" />}>Ubah transaksi</Button>
+        </div>
+      ) : (
+        <p className="mt-6 flex items-center gap-2 rounded-2xl bg-surface-2 px-4 py-3 text-[13.5px] text-ink-2">
+          <Lock className="size-4 shrink-0" />
+          {l.wallets.get(t.wallet_id)?.kind === 'shared'
+            ? 'Di wallet bersama, transaksi hanya bisa diubah oleh orang yang mencatatnya.'
+            : 'VIEW ONLY — transaksi ini ada di wallet milik orang lain.'}
+        </p>
+      )}
     </div>
   );
 }

@@ -20,7 +20,7 @@ export const NECESSITY_LABEL: Record<Necessity, string> = { need: 'Kebutuhan', w
 export const TX_TYPE_LABEL: Record<TxType, string> = {
   income: 'Pendapatan',
   expense: 'Pengeluaran',
-  transfer: 'Transfer internal',
+  transfer: 'Transfer antar-wallet',
 };
 
 export const FREQUENCY_LABEL: Record<Frequency, string> = {

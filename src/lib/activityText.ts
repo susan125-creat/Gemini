@@ -1,5 +1,5 @@
 /** Mengubah baris activity_log menjadi kalimat yang mudah dibaca. */
-import type { Activity, Category, Person } from './types';
+import type { Activity, Category, Person, Wallet } from './types';
 import { formatRp } from './money';
 import { NECESSITY_LABEL, paymentLabel } from './constants';
 import { fmtDateTime } from './dates';
@@ -8,16 +8,19 @@ import type { PaymentMethod } from './types';
 export interface Lookups {
   categories: Map<string, Category>;
   people: Map<string, Person>;
+  wallets?: Map<string, Wallet>;
 }
 
 type Snap = Record<string, unknown> | null;
 
 const TYPE_WORD: Record<string, string> = { income: 'pendapatan', expense: 'pengeluaran', transfer: 'transfer' };
 
+const wName = (id: unknown, l: Lookups) => (id ? l.wallets?.get(String(id))?.name : undefined);
+
 function txLabel(s: Snap, l: Lookups): string {
   if (!s) return 'transaksi';
   if (s.type === 'transfer') {
-    const to = l.people.get(String(s.to_person_id))?.name;
+    const to = wName(s.destination_wallet_id, l) ?? l.people.get(String(s.to_person_id))?.name;
     return to ? `transfer ke ${to}` : 'transfer';
   }
   const sub = s.subcategory_id ? l.categories.get(String(s.subcategory_id))?.name : undefined;
@@ -37,7 +40,10 @@ const FIELD_LABEL: Record<string, string> = {
   type: 'Jenis',
   from_person_id: 'Dari',
   to_person_id: 'Ke',
+  wallet_id: 'Wallet',
+  destination_wallet_id: 'Ke wallet',
   receipt_path: 'Foto struk',
+  description: 'Deskripsi',
   name: 'Nama',
   frequency: 'Frekuensi',
   next_due: 'Jatuh tempo',
@@ -61,6 +67,9 @@ export function formatFieldValue(field: string, value: unknown, l: Lookups): str
     case 'from_person_id':
     case 'to_person_id':
       return l.people.get(String(value))?.name ?? '—';
+    case 'wallet_id':
+    case 'destination_wallet_id':
+      return wName(value, l) ?? '—';
     case 'necessity':
     case 'default_necessity':
       return NECESSITY_LABEL[value as 'need' | 'want'] ?? String(value);
@@ -116,9 +125,12 @@ export function describeActivity(a: Activity, l: Lookups): Described {
       const t = String(after?.type);
       const icon = t === 'income' ? '💰' : t === 'transfer' ? '🔁' : '💸';
       if (t === 'transfer') {
-        return { icon, group: 'transaction', text: `${who} mencatat transfer ${formatRp(Number(after?.amount))} ke ${l.people.get(String(after?.to_person_id))?.name ?? '?'}.` };
+        const from = wName(after?.wallet_id, l);
+        const to = wName(after?.destination_wallet_id, l) ?? l.people.get(String(after?.to_person_id))?.name ?? '?';
+        return { icon, group: 'transaction', text: `${who} mentransfer ${formatRp(Number(after?.amount))}${from ? ` dari ${from}` : ''} ke ${to}.` };
       }
-      return { icon, group: 'transaction', text: `${who} menambahkan ${TYPE_WORD[t]} ${formatRp(Number(after?.amount))} — ${txLabel(after, l)}.` };
+      const w = wName(after?.wallet_id, l);
+      return { icon, group: 'transaction', text: `${who} menambahkan ${TYPE_WORD[t]} ${formatRp(Number(after?.amount))} — ${txLabel(after, l)}${w ? ` (${w})` : ''}.` };
     }
     case 'transaction.updated': {
       const lines = changeLines(a, l);
@@ -149,6 +161,12 @@ export function describeActivity(a: Activity, l: Lookups): Described {
       const verb = a.action === 'recurring.created' ? 'menambahkan' : a.action === 'recurring.updated' ? 'mengubah' : 'menghapus';
       return { icon: '📅', group: 'budget', text: `${who} ${verb} tagihan rutin ${String(s?.name ?? '')}.` };
     }
+    case 'wallet.created':
+      return { icon: '👛', group: 'other', text: `${who} membuat wallet ${String(after?.name ?? '')}.` };
+    case 'wallet.updated':
+      return { icon: '👛', group: 'other', text: `${who} ${after?.active === false && before?.active !== false ? 'menonaktifkan' : 'mengubah'} wallet ${String(after?.name ?? '')}.` };
+    case 'wallet.access_changed':
+      return { icon: '🔒', group: 'other', text: `${who} ${after?.visible ? 'mengizinkan' : 'menyembunyikan'} wallet ${String(after?.name ?? '')} ${after?.visible ? 'dilihat oleh' : 'dari'} ${String(after?.person ?? '')}.` };
     case 'category.created':
       return { icon: '🏷️', group: 'other', text: `${who} membuat kategori ${String(after?.name ?? '')}.` };
     case 'category.updated':
